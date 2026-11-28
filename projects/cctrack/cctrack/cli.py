@@ -211,6 +211,62 @@ def status(db: Path = typer.Option(None, "--db", help="database path")) -> None:
         typer.echo(f"\n{uncategorized} uncategorized")
 
 
+@app.command("ws-sync")
+def ws_sync(db: Path = typer.Option(None, "--db", help="database path")) -> None:
+    """Snapshot Wealthsimple balances into the database."""
+    from cctrack.balances import account_id, record
+    from cctrack.ingest.wealthsimple import WealthsimpleError
+    from cctrack.ingest.wealthsimple import snapshot as ws_snapshot
+
+    con = connect(db or db_path())
+    today = datetime.now(UTC).date()
+    try:
+        balances = asyncio.run(ws_snapshot(on_step=_echo))
+    except WealthsimpleError as exc:
+        typer.echo(f"  failed: {exc}")
+        raise typer.Exit(1) from None
+
+    total = 0
+    for b in balances:
+        aid = account_id(
+            con,
+            name=b.name,
+            kind=b.kind,
+            institution="wealthsimple",
+            external_id=b.external_id,
+        )
+        record(
+            con,
+            account_id=aid,
+            amount_cents=b.amount_cents,
+            as_of=today.isoformat(),
+            source="wealthsimple",
+            detail=b.detail,
+        )
+        total += b.amount_cents
+        typer.echo(f"  {b.name:28} {b.amount_cents / 100:>14,.2f}")
+    typer.echo(f"\n{len(balances)} account(s) recorded for {today}; net {total / 100:,.2f}")
+
+
+@app.command()
+def balances(db: Path = typer.Option(None, "--db", help="database path")) -> None:
+    """Show the newest balance per account."""
+    from cctrack.balances import latest
+
+    con = connect(db or db_path())
+    rows = latest(con)
+    if not rows:
+        typer.echo("no balances yet -- run `cctrack ws-sync`")
+        return
+
+    typer.echo(f"{'account':30} {'as of':10} {'balance':>14}")
+    total = 0
+    for r in rows:
+        total += r.amount_cents
+        typer.echo(f"{r.name:30} {r.as_of:10} {r.amount_cents / 100:>14,.2f}")
+    typer.echo(f"{'net':30} {'':10} {total / 100:>14,.2f}")
+
+
 @app.command()
 def snapshot(
     dest: Path = typer.Argument(..., help="path to write the copy to"),

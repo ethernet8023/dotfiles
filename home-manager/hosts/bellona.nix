@@ -302,4 +302,38 @@ in
     };
     Install.WantedBy = [ "default.target" ];
   };
+
+  # Wealthsimple balances: one snapshot a day into the same database the UI
+  # reads. A timer of its own rather than part of `serve`'s auto-sync: the two
+  # sites use separate browser profiles and this read is cheap.
+  systemd.user.services.cctrack-ws-balances = {
+    Unit = {
+      Description = "cctrack: Wealthsimple balance snapshot";
+      After = [ "network-online.target" ];
+      Wants = [ "network-online.target" ];
+    };
+    Service = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.cage}/bin/cage -- ${cctrack-package}/bin/cctrack ws-sync";
+      WorkingDirectory = "%h/.local/share/cctrack";
+      Environment = [
+        "CCTRACK_WS_LOGIN_FILE=%t/agenix/${config.age.secrets.wealthsimple.name}"
+        "WLR_BACKENDS=headless"
+        "WLR_LIBINPUT_NO_DEVICES=1"
+      ];
+      Restart = "on-failure";
+      RestartSec = 60;
+    };
+  };
+
+  systemd.user.timers.cctrack-ws-balances = {
+    Unit.Description = "cctrack: daily Wealthsimple balance snapshot";
+    Timer = {
+      # Morning, after the markets' overnight settlement and before she looks.
+      OnCalendar = "*-*-* 07:30:00";
+      Persistent = true;
+      RandomizedDelaySec = 300;
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
 }
