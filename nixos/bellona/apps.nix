@@ -7,6 +7,28 @@
 }:
 let
   cfg = config.me.bellona;
+
+  # immich's supported declarative mode: IMMICH_CONFIG_FILE replaces the
+  # database-backed system config wholesale, and the UI stops being writable.
+  # that is the point -- the file is the source of truth. keys left out fall
+  # back to immich's defaults.
+  immichConfig = pkgs.writeText "immich-config.json" (
+    builtins.toJSON {
+      oauth = {
+        enabled = true;
+        issuerUrl = "https://auth.${cfg.domain}";
+        clientId = "immich";
+        clientSecret = "";
+        scope = "openid profile email";
+        signingAlgorithm = "RS256";
+        buttonText = "Sign in with Authelia";
+        autoRegister = true;
+        autoLaunch = true;
+        mobileOverrideEnabled = true;
+        mobileRedirectUri = "https://photos.${cfg.domain}/api/oauth/mobile-redirect";
+      };
+    }
+  );
   beetsConfig = pkgs.writeText "beets-config.yaml" ''
     directory: /tank/music/library
     library: /var/lib/beets/library.db
@@ -233,6 +255,8 @@ in
       # strix halo ROCm is uneven; start on CPU and measure before enabling
       # accelerationDevices = [ "/dev/dri/renderD128" ];
     };
+    # the config file replaces the db-backed system config; see immichConfig.
+    systemd.services.immich-server.environment.IMMICH_CONFIG_FILE = "${immichConfig}";
     systemd.services.immich-server.after = [ "tank.mount" ];
     systemd.services.immich-server.requires = [ "tank.mount" ];
     systemd.services.immich-machine-learning.after = [ "tank.mount" ];

@@ -19,6 +19,78 @@ let
   cfg = config.me.bellona;
   mountPoint = "/tank/debrid";
   rcloneConfig = "/run/rclone-debrid/rclone.conf";
+
+  # ── jellyfin's SSO plugin, declaratively ────────────────────────────────
+  # the catalog is a UI, but a plugin is only a folder of assemblies that the
+  # server loads at boot: pin the release zip and symlink it into the plugins
+  # dir instead of clicking Install. 9p4/jellyfin-plugin-sso was archived in
+  # May 2026; this is the maintained fork that supports jellyfin 12 + authelia.
+  jellyfinSso =
+    pkgs.runCommand "jellyfin-plugin-sso-1.12.26"
+      {
+        src = pkgs.fetchurl {
+          url = "https://github.com/be-nj/jellyfin-sso/releases/download/v1.12.26/jellyfin-sso_1.12.26.0.zip";
+          hash = "sha256-Cj3WNDS6Dabak03IkyqtC7szJ/7GYzlADk0IHtg+3EM=";
+        };
+      }
+      ''
+        mkdir -p $out
+        ${pkgs.unzip}/bin/unzip -q "$src" -d $out
+      '';
+
+  # its settings live in plugins/configurations/<plugin id>.xml, serialized by
+  # XmlSerializer -- so element names are the plugin's C# property names and
+  # anything omitted keeps its default. writing the provider id ourselves is
+  # what makes authelia's redirect uri static: /sso/oidc/callback/jellyfin.
+  #
+  # this file is COPIED into place on every start rather than symlinked: the
+  # plugin appends to <SeenGroups> on login and jellyfin saves with a plain
+  # FileMode.Create, so a read-only file would throw inside the login path.
+  # copy-on-start means nix wins at every boot and the plugin can still write
+  # between boots.
+  jellyfinSsoConfig = pkgs.writeText "jellyfin-sso-config.xml" ''
+    <?xml version="1.0" encoding="utf-8"?>
+    <PluginConfiguration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+      <Providers>
+        <ProviderConfig>
+          <Id>jellyfin</Id>
+          <Name>Authelia</Name>
+          <Enabled>true</Enabled>
+          <Authority>https://auth.${cfg.domain}</Authority>
+          <ClientId>jellyfin</ClientId>
+          <ClientType>Public</ClientType>
+          <Scopes>
+            <string>openid</string>
+            <string>profile</string>
+            <string>email</string>
+            <string>groups</string>
+          </Scopes>
+          <GroupsClaim>groups</GroupsClaim>
+          <GroupsFromUserInfo>true</GroupsFromUserInfo>
+          <CreateAccounts>true</CreateAccounts>
+          <ManagePermissions>true</ManagePermissions>
+          <BrandedLoginButton>true</BrandedLoginButton>
+        </ProviderConfig>
+      </Providers>
+      <GroupMappings>
+        <GroupMappingConfig>
+          <Group>admins</Group>
+          <ProviderIds>
+            <string>jellyfin</string>
+          </ProviderIds>
+          <AllLibraries>true</AllLibraries>
+          <IsAdministrator>true</IsAdministrator>
+        </GroupMappingConfig>
+      </GroupMappings>
+      <Links />
+      <SeenGroups>
+        <string>admins</string>
+      </SeenGroups>
+      <RequireMappedGroup>true</RequireMappedGroup>
+      <AddLoginButtonToBranding>true</AddLoginButtonToBranding>
+      <InjectLoginButtonIntoForm>true</InjectLoginButtonIntoForm>
+    </PluginConfiguration>
+  '';
 in
 {
   config = lib.mkIf cfg.enable {
@@ -96,5 +168,16 @@ in
     };
     systemd.services.jellyfin.after = [ "rclone-debrid.service" ];
     systemd.services.jellyfin.wants = [ "rclone-debrid.service" ];
+
+    # the plugin dir is read-only store content (jellyfin only loads it), and
+    # the config is copied on every start -- see the notes on jellyfinSsoConfig.
+    # done in preStart rather than tmpfiles so it runs as jellyfin, after the
+    # data dir exists, with no rule-ordering to get wrong.
+    systemd.services.jellyfin.preStart = lib.mkAfter ''
+      ${pkgs.coreutils}/bin/mkdir -p /var/lib/jellyfin/plugins/configurations
+      ${pkgs.coreutils}/bin/ln -sfnT ${jellyfinSso} /var/lib/jellyfin/plugins/sso-auth
+      ${pkgs.coreutils}/bin/install -m 0600 ${jellyfinSsoConfig} \
+        /var/lib/jellyfin/plugins/configurations/f5538c3a-1bce-4b8c-b8a5-bc1a0fffdf27.xml
+    '';
   };
 }

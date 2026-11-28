@@ -231,6 +231,38 @@ in
             consent_mode = "implicit";
           }
           {
+            # immich's oauth config is seeded from immich-config.json
+            # (apps.nix) rather than the admin UI. photos.packet.dog bypasses
+            # forward-auth -- immich's own OIDC login IS the gate there, with
+            # autoLaunch dropping straight into the portal.
+            client_id = "immich";
+            client_name = "Immich";
+            public = true;
+            require_pkce = true;
+            pkce_challenge_method = "S256";
+            redirect_uris = [
+              "https://photos.${domain}/auth/login"
+              "https://photos.${domain}/user-settings"
+              "https://photos.${domain}/api/oauth/mobile-redirect"
+            ];
+            scopes = [
+              "openid"
+              "profile"
+              "email"
+              "groups"
+              "offline_access"
+            ];
+            audience = [ "immich" ];
+            grant_types = [
+              "authorization_code"
+              "refresh_token"
+            ];
+            response_types = [ "code" ];
+            token_endpoint_auth_method = "none";
+            authorization_policy = "two_factor";
+            consent_mode = "implicit";
+          }
+          {
             # hermes ships a generic self-hosted OIDC dashboard provider
             # (plugins/dashboard_auth/self_hosted), so the webapp's password form
             # becomes a "sign in with authelia" button. redirect is the provider's
