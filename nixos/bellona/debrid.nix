@@ -95,6 +95,7 @@ in
 {
   config = lib.mkIf cfg.enable {
     age.secrets.real-debrid-webdav.file = ../../secrets/real-debrid-webdav.age;
+    age.secrets.jellyfin-admin.file = ../../secrets/jellyfin-admin.age;
 
     # jellyfin runs as its own user and has to read a mount owned by root.
     environment.etc."fuse.conf".text = "user_allow_other\n";
@@ -179,5 +180,51 @@ in
       ${pkgs.coreutils}/bin/install -m 0600 ${jellyfinSsoConfig} \
         /var/lib/jellyfin/plugins/configurations/f5538c3a-1bce-4b8c-b8a5-bc1a0fffdf27.xml
     '';
+
+    # the startup wizard, minus the clicking. jellyfin creates its own first
+    # user at boot -- named after the service user, no password, admin -- and
+    # the wizard's user step only renames it and sets a password. so this is two
+    # API calls, not an insert: the db does not exist until jellyfin's migrations
+    # have run, which is also why a derivation cannot own this row. the wizard
+    # flag makes it a no-op afterwards, so a restart never fights an existing
+    # password, and 403 is treated as done (an interrupted earlier run).
+    systemd.services.jellyfin-bootstrap = {
+      description = "name jellyfin's first admin and set its password";
+      after = [ "jellyfin.service" ];
+      requires = [ "jellyfin.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        set -euo pipefail
+        api=http://127.0.0.1:8096
+        info=
+        for _ in $(${pkgs.coreutils}/bin/seq 1 90); do
+          info=$(${pkgs.curl}/bin/curl -sf "$api/System/Info/Public" || true)
+          [ -n "$info" ] && break
+          ${pkgs.coreutils}/bin/sleep 2
+        done
+        [ -n "$info" ] || { echo "jellyfin never answered on $api" >&2; exit 1; }
+
+        printf '%s' "$info" | ${pkgs.jq}/bin/jq -e '.StartupWizardCompleted == false' >/dev/null || exit 0
+
+        pw=$(${pkgs.coreutils}/bin/cat ${config.age.secrets.jellyfin-admin.path})
+        code=$(
+          ${pkgs.jq}/bin/jq -nc --arg n admin --arg p "$pw" '{Name:$n,Password:$p}' |
+            ${pkgs.curl}/bin/curl -s -o /dev/null -w '%{http_code}' -X POST \
+              -H 'Content-Type: application/json' --data @- "$api/Startup/User"
+        )
+        case "$code" in
+          204 | 403) ;;
+          *)
+            echo "Startup/User returned $code" >&2
+            exit 1
+            ;;
+        esac
+        ${pkgs.curl}/bin/curl -sf -o /dev/null -X POST "$api/Startup/Complete"
+      '';
+    };
   };
 }

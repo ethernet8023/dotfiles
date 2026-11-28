@@ -99,6 +99,12 @@ in
   "jellyfin-oidc-client.age" = {
     publicKeys = [ keys.bellona-user ];
   };
+  # jellyfin's local admin password. the startup-wizard oneshot in
+  # nixos/bellona/debrid.nix renames the first user jellyfin creates at boot and
+  # sets this, so the box has a way in when authelia is down.
+  "jellyfin-admin.age" = {
+    publicKeys = keys.home-devices ++ [ keys.bellona-user ];
+  };
   "restic-password.age" = {
     publicKeys = keys.home-devices ++ [ keys.bellona-user ];
   };
