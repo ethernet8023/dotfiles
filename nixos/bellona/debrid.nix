@@ -170,13 +170,19 @@ in
     systemd.services.jellyfin.after = [ "rclone-debrid.service" ];
     systemd.services.jellyfin.wants = [ "rclone-debrid.service" ];
 
-    # the plugin dir is read-only store content (jellyfin only loads it), and
-    # the config is copied on every start -- see the notes on jellyfinSsoConfig.
-    # done in preStart rather than tmpfiles so it runs as jellyfin, after the
-    # data dir exists, with no rule-ordering to get wrong.
+    # the plugin dir is copied, not symlinked: jellyfin writes meta.json into the
+    # plugin's own folder (PluginManager.SaveManifest) when it loads it, and a
+    # store path is read-only -- a symlink there kills startup with
+    # "Read-only file system: .../plugins/sso-auth/meta.json". the copy is made
+    # writable so it can do that, and the config is copied on every start -- see
+    # the notes on jellyfinSsoConfig. done in preStart rather than tmpfiles so it
+    # runs as jellyfin, after the data dir exists, with no rule-ordering to get
+    # wrong.
     systemd.services.jellyfin.preStart = lib.mkAfter ''
       ${pkgs.coreutils}/bin/mkdir -p /var/lib/jellyfin/plugins/configurations
-      ${pkgs.coreutils}/bin/ln -sfnT ${jellyfinSso} /var/lib/jellyfin/plugins/sso-auth
+      ${pkgs.coreutils}/bin/rm -rf /var/lib/jellyfin/plugins/sso-auth
+      ${pkgs.coreutils}/bin/cp -r ${jellyfinSso} /var/lib/jellyfin/plugins/sso-auth
+      ${pkgs.coreutils}/bin/chmod -R u+w /var/lib/jellyfin/plugins/sso-auth
       ${pkgs.coreutils}/bin/install -m 0600 ${jellyfinSsoConfig} \
         /var/lib/jellyfin/plugins/configurations/f5538c3a-1bce-4b8c-b8a5-bc1a0fffdf27.xml
     '';
