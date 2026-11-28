@@ -189,6 +189,13 @@ in
     file = ../../secrets/cctrack-cibc.age;
   };
 
+  # The Wealthsimple email + password, same file shape and same runtime path
+  # scheme. Balances only for now: the investing accounts and the cash/card
+  # accounts are read, not their transactions.
+  age.secrets.wealthsimple = {
+    file = ../../secrets/wealthsimple.age;
+  };
+
   # ── beeper: where CIBC's SMS sign-on code lands ──────────────────────────
   #
   # CIBC texts the code to the phone, it reaches Beeper's cloud, and cctrack
@@ -285,6 +292,7 @@ in
         # unexpanded and every sync dies on a missing login file. %t is the
         # user manager's runtime dir, which is exactly where agenix installs it.
         "CCTRACK_LOGIN_FILE=%t/agenix/${config.age.secrets.cctrack-cibc.name}"
+        "CCTRACK_WS_LOGIN_FILE=%t/agenix/${config.age.secrets.wealthsimple.name}"
         "CCTRACK_DOWNLOADS=%h/.local/share/cctrack/downloads"
         "WLR_BACKENDS=headless"
         "WLR_LIBINPUT_NO_DEVICES=1"

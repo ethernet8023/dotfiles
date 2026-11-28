@@ -34,6 +34,14 @@ in
     publicKeys = keys.home-devices ++ [ keys.bellona-user ];
   };
 
+  # the Wealthsimple sign-on: `username=` (the email) + `password=`, read by
+  # cctrack on bellona through CCTRACK_WS_LOGIN_FILE. same reasoning as the CIBC
+  # file above -- the unit has no vault to unlock, and the password stays out of
+  # argv and the store.
+  "wealthsimple.age" = {
+    publicKeys = keys.home-devices ++ [ keys.bellona-user ];
+  };
+
   # bellona homelab. every one of these is encrypted to ethie's devices plus
   # her user key on bellona, so luna can decrypt them for verification and the
   # box can read them at activation.

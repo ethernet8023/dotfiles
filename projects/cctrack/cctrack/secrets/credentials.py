@@ -1,11 +1,12 @@
-"""Where the CIBC login comes from.
+"""Where logins come from.
 
 Two sources, checked in order:
 
-  * ``CCTRACK_LOGIN_FILE`` -- a ``username=`` / ``password=`` file. On bellona
-    that path is agenix's: systemd reads it, and the password never enters the
-    nix store, the process argv, or a log line. The format is the same
-    ``KEY=value`` shape the rest of that box's secrets already use.
+  * a ``KEY=value`` file named by an environment variable. On bellona those
+    paths are agenix's: systemd reads them, and the password never enters the
+    nix store, the process argv, or a log line. ``CCTRACK_LOGIN_FILE`` carries
+    the CIBC card number and password, ``CCTRACK_WS_LOGIN_FILE`` the
+    Wealthsimple email and password.
   * the Bitwarden CLI, which is what a laptop dev run uses.
 
 The file wins when it is set, so a host pins its source instead of inheriting
@@ -17,15 +18,21 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from cctrack.secrets.bitwarden import BitwardenError, Credential, get_login as _from_bitwarden
+from cctrack.secrets.bitwarden import Credential, get_login as _from_bitwarden
+
+CIBC_LOGIN_FILE = "CCTRACK_LOGIN_FILE"
+"""Env var naming the file with the CIBC card number and password."""
+
+WEALTHSIMPLE_LOGIN_FILE = "CCTRACK_WS_LOGIN_FILE"
+"""Env var naming the file with the Wealthsimple email and password."""
 
 
 class LoginFileError(RuntimeError):
     pass
 
 
-def login_file() -> Path | None:
-    raw = os.environ.get("CCTRACK_LOGIN_FILE")
+def login_file(var: str = CIBC_LOGIN_FILE) -> Path | None:
+    raw = os.environ.get(var)
     return Path(raw) if raw else None
 
 
@@ -56,13 +63,14 @@ def _read(path: Path) -> Credential:
     return Credential(username=username, password=password)
 
 
-def get_login(name: str | None = None) -> Credential:
-    """The CIBC card number and password, from whichever source is configured."""
-    path = login_file()
+def get_login(name: str | None = None, var: str = CIBC_LOGIN_FILE) -> Credential:
+    """One login, from whichever source is configured.
+
+    `name` picks the Bitwarden item; `var` picks the env var naming a secret
+    file. A configured file wins, so a host pins its source instead of
+    inheriting whatever `bw` happens to be unlocked as.
+    """
+    path = login_file(var)
     if path is not None:
         return _read(path)
-    try:
-        return _from_bitwarden(name)
-    except BitwardenError:
-        # Let the caller see why bw failed, but say the file was an option too.
-        raise
+    return _from_bitwarden(name)
