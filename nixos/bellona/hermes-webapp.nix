@@ -20,6 +20,17 @@ in
       };
       dashboard = {
         public_url = "https://hermes.${cfg.domain}";
+        # the gate itself is OIDC against authelia (the bundled `self-hosted`
+        # dashboard-auth provider: authorization-code + PKCE, public client), so
+        # the login page is a "sign in with authelia" button rather than a
+        # password form. basic_auth stays as break-glass -- it registers without
+        # touching the network, so the dashboard still binds when authelia is
+        # unreachable, and a tailnet-only visit can fall back to it.
+        oauth.self_hosted = {
+          issuer = "https://auth.${cfg.domain}";
+          client_id = "hermes";
+          scopes = "openid profile email groups offline_access";
+        };
         basic_auth = {
           username = "ethernet";
           password = "6ace516154cafabd93fd8fd3";

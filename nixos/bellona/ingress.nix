@@ -18,6 +18,11 @@ let
   certName = domain;
 
   forwardAuth = ''
+    # a client can send its own Remote-User; strip it before authelia answers so
+    # only the copy_headers value below ever reaches the upstream. caddy's
+    # copy_headers would overwrite it anyway -- this keeps the "trusted header"
+    # promise honest even if a bypassed vhost is ever handed the same block.
+    request_header -Remote-User
     forward_auth 127.0.0.1:${toString autheliaPort} {
       uri /api/authz/forward-auth
       copy_headers Remote-User Remote-Groups Remote-Name Remote-Email
@@ -191,22 +196,29 @@ in
             policy = "bypass";
           };
         };
-        # OIDC provider for jellyfin's SSO plugin (9p4/jellyfin-plugin-sso).
-        # authelia derives the issuer from the client's redirect URI, so there is
-        # no issuer field to set. client_secret is a pbkdf2 digest (safe to keep
-        # in a public repo); the plaintext is in /run/agenix/jellyfin-oidc-client
-        # and is what goes into the plugin's config on the box.
+        # OIDC clients. two apps need a real identity of their own (jellyfin's
+        # per-user watch state, hermes' session), and both are public clients
+        # using PKCE -- no shared secret to keep in agenix.
+        #
+        # jellyfin: 9p4/jellyfin-plugin-sso was archived in May 2026; the
+        # maintained fork is be-nj/jellyfin-sso (jellyfin 12, authelia support).
+        # its redirect uri carries a plugin-generated provider id, so the exact
+        # path is only known after the plugin is installed -- check the provider
+        # card and adjust redirect_uris then.
         identity_providers.oidc.clients = [
           {
             client_id = "jellyfin";
             client_name = "Jellyfin";
-            client_secret = "$pbkdf2-sha512$310000$ySNoXiQOrD2b3LNIrNnIdw$VzmbIFV16dElioAjG7hVp8ygvFwkckHnMqVdwPvUfrfsho.1TAk9EglOQ7zcNPqLKMyWlmhKO7E8e0lAtigXiQ";
-            redirect_uris = [ "https://media.${domain}/sso/OID/redirect/Authelia" ];
+            public = true;
+            require_pkce = true;
+            pkce_challenge_method = "S256";
+            redirect_uris = [ "https://media.${domain}/sso/oidc/callback/jellyfin" ];
             scopes = [
               "openid"
               "profile"
               "email"
               "groups"
+              "offline_access"
             ];
             audience = [ "jellyfin" ];
             grant_types = [
@@ -214,7 +226,35 @@ in
               "refresh_token"
             ];
             response_types = [ "code" ];
-            token_endpoint_auth_method = "client_secret_basic";
+            token_endpoint_auth_method = "none";
+            authorization_policy = "two_factor";
+            consent_mode = "implicit";
+          }
+          {
+            # hermes ships a generic self-hosted OIDC dashboard provider
+            # (plugins/dashboard_auth/self_hosted), so the webapp's password form
+            # becomes a "sign in with authelia" button. redirect is the provider's
+            # fixed /auth/callback under dashboard.public_url.
+            client_id = "hermes";
+            client_name = "Hermes";
+            public = true;
+            require_pkce = true;
+            pkce_challenge_method = "S256";
+            redirect_uris = [ "https://hermes.${domain}/auth/callback" ];
+            scopes = [
+              "openid"
+              "profile"
+              "email"
+              "groups"
+              "offline_access"
+            ];
+            audience = [ "hermes" ];
+            grant_types = [
+              "authorization_code"
+              "refresh_token"
+            ];
+            response_types = [ "code" ];
+            token_endpoint_auth_method = "none";
             authorization_policy = "two_factor";
             consent_mode = "implicit";
           }

@@ -248,6 +248,16 @@ in
         Port = 4533;
         MusicFolder = "/tank/music/library";
         ScanSchedule = "@every 1h";
+        # the portal is the login: caddy copies authelia's Remote-User onto the
+        # upstream request and navidrome only believes it from loopback. first
+        # header-authenticated user becomes admin; later ones are created with
+        # random passwords, so user editing stays on for Subsonic clients, which
+        # hit the LAN address directly and fall back to a navidrome password
+        # (source is not 127.0.0.1, so the header path is not taken).
+        ExtAuth = {
+          TrustedSources = "127.0.0.1/32";
+          UserHeader = "Remote-User";
+        };
       };
     };
     systemd.services.navidrome.after = [ "tank.mount" ];
