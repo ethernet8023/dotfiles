@@ -68,7 +68,7 @@
     };
     tapbridge = {
       inputs.nixpkgs.follows = "nixpkgs";
-      url = "github:ethernet8023/tapbridge/feat/linux";
+      url = "github:ethernet8023/tapbridge";
     };
     uv2nix = {
       inputs.nixpkgs.follows = "nixpkgs";

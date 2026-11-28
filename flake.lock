@@ -1167,16 +1167,15 @@
         "rust-overlay": "rust-overlay_3"
       },
       "locked": {
-        "lastModified": 1792793637,
-        "narHash": "sha256-XhWeuIOD+ipcL1DuclEeJ5JhW0Zx/m9pWiElgYbYhm8=",
+        "lastModified": 1795895639,
+        "narHash": "sha256-8TuVzYEPTmivo5jMrlkrKmjv5z+7KdWM2gVcnKs0DeA=",
         "owner": "ethernet8023",
         "repo": "tapbridge",
-        "rev": "6303b3a3f3e3c238915265aad85bf22b96625025",
+        "rev": "92906af7ff166f194bb1ec3d60beb4e98620693d",
         "type": "github"
       },
       "original": {
         "owner": "ethernet8023",
-        "ref": "feat/linux",
         "repo": "tapbridge",
         "type": "github"
       }

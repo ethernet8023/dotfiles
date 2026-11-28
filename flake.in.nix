@@ -23,8 +23,8 @@
       hypr-contrib = followsNixpkgs "github:hyprwm/contrib";
       vscode-ext = followsNixpkgs "github:nix-community/nix-vscode-extensions";
       # beepy = followsNixpkgs "github:arilotter/nixos-beepy";
-      # phone as NFC reader + virtual FIDO key. feat/linux until it merges to main.
-      tapbridge = followsNixpkgs "github:ethernet8023/tapbridge/feat/linux";
+      # phone as NFC reader + virtual FIDO key.
+      tapbridge = followsNixpkgs "github:ethernet8023/tapbridge";
       fw-inputmodule = followsNixpkgs "github:caffineehacker/nix?dir=flakes/inputmodule-rs";
       # nixvim = followsNixpkgs "github:nix-community/nixvim";
       # The base16 scheme library, used directly by home-manager/schemes.nix.
@@ -89,7 +89,12 @@
         in
         import ./nix/pkgs/cctrack.nix {
           inherit lib pkgs;
-          inherit (inputs) uv2nix pyproject-nix pyproject-build-systems camoufox-nix;
+          inherit (inputs)
+            uv2nix
+            pyproject-nix
+            pyproject-build-systems
+            camoufox-nix
+            ;
         };
 
       sys = {
