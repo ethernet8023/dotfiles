@@ -103,24 +103,6 @@
         };
       };
 
-      # ethie's homelab on bellona: a systemd-nspawn container, NOT a host
-      # config. dahlia's flake declares the container shell (netns, bind mounts,
-      # autostart) and pulls this output by flake ref, so her evaluation never
-      # sees these modules.
-      #
-      # it has to be exported as `container`: nixos-container's update path
-      # builds `nixosConfigurations."container"` unconditionally (the attr name
-      # is a hardcoded default that only a `--flake ref#attr` on the command
-      # line can change, and the declarative module never passes one), and it
-      # appends its own `#nixosConfigurations.…` to whatever FLAKE= holds -- so
-      # the configured ref must carry no fragment either. the second name is an
-      # alias for humans reading the flake.
-      ethie-homelab-system = nixpkgs.lib.nixosSystem {
-        system = "x86_64-linux";
-        specialArgs = { inherit inputs; };
-        modules = [ ./nixos/bellona-container.nix ];
-      };
-
       base-modules = [
         agenix.nixosModules.default
         nur.modules.nixos.default
@@ -237,6 +219,12 @@
               inputs.agenix.nixosModules.default
               ./nixos/bellona-ether.nix
             ];
+
+            # the ethie-homelab container's config is its own evalModules call,
+            # so the agenix module it imports there has to be handed `inputs`
+            # explicitly (module args do not cross that boundary).
+            containers.ethie-homelab.specialArgs = { inherit inputs; };
+
             home-manager.extraSpecialArgs.hermes-agent-package =
               inputs.hermes-agent.packages.x86_64-linux.default;
 
@@ -310,12 +298,16 @@
         #   }
         # );
 
-        # see the `ethie-homelab-system` binding above for why this is named
-        # `container` and why the flake ref in nixos/bellona-host.nix carries no
-        # fragment. update it on the box with
-        # `sudo nixos-container update ethie-homelab`.
-        "container" = ethie-homelab-system;
-        "ethie-homelab" = ethie-homelab-system;
+        # NOT the deploy path. the container that runs is built as part of
+        # nixosConfigurations.bellona (dahlia's flake) through the declarative
+        # `config` mode in nixos/bellona-host.nix. this output exists so the
+        # container's system can be built and tested from this repo alone:
+        # `nix build .#nixosConfigurations.ethie-homelab.config.system.build.toplevel`.
+        "ethie-homelab" = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs = { inherit inputs; };
+          modules = [ ./nixos/bellona-container.nix ];
+        };
 
         # AMD + big vram server
         # nixos/hecate/hardware-configuration.nix was never committed, so this

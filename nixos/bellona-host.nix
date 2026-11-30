@@ -145,10 +145,17 @@ in
       # HA starting cold: a timeout kills the container mid-boot and it
       # restarts into the same state forever.
       timeoutStartSec = "10min";
-      # no fragment: nixos-container appends its own `#nixosConfigurations.…`
-      # to this value, and it always builds the `container` attr (see
-      # flake.in.nix). a `#attr` here becomes a double-# ref and matches nothing.
-      flake = "github:ethernet8023/dotfiles/master";
+      # declarative `config` mode, not `flake`: the container's system is part of
+      # dahlia's closure, so `nixos-rebuild switch` builds it, activates it and
+      # rolls it back with the host generation -- no github fetch on the box, no
+      # `nixos-container update`, and `deploy-fleet` can push the whole closure
+      # from luna instead of making bellona build it over a flaky link.
+      #
+      # it evaluates with the HOST's nixpkgs, which is what these services run
+      # today, so the immich db, forgejo repos, HA config and authelia db keep
+      # their versions and do not migrate. a separate pin is one line if that is
+      # ever wanted: containers.ethie-homelab.nixpkgs = <path>.
+      config = ./bellona-container.nix;
       bindMounts =
         let
           rw = p: {
