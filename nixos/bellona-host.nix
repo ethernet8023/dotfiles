@@ -139,6 +139,12 @@ in
       ephemeral = false;
       privateNetwork = false;
       restartIfChanged = true;
+      # the unit is Type=notify and only goes active once the container's systemd
+      # signals ready, which means every boot-time oneshot inside is on the
+      # critical path. the 1min default is not enough for immich + jellyfin +
+      # HA starting cold: a timeout kills the container mid-boot and it
+      # restarts into the same state forever.
+      timeoutStartSec = "10min";
       # no fragment: nixos-container appends its own `#nixosConfigurations.…`
       # to this value, and it always builds the `container` attr (see
       # flake.in.nix). a `#attr` here becomes a double-# ref and matches nothing.

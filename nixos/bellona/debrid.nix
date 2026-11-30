@@ -194,7 +194,13 @@ in
       description = "name jellyfin's first admin and set its password";
       after = [ "jellyfin.service" ];
       requires = [ "jellyfin.service" ];
-      wantedBy = [ "multi-user.target" ];
+      # pulled in by jellyfin, not by multi-user.target: jellyfin answers 503 on
+      # /System/Info/Public for as long as it is still initialising, and this
+      # unit polls for up to three minutes. as a multi-user dependency it held
+      # the whole container's boot hostage, so container@ethie-homelab never
+      # reached READY inside its start timeout and got killed and restarted in a
+      # loop.
+      wantedBy = [ "jellyfin.service" ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
