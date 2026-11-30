@@ -156,6 +156,21 @@ in
       # their versions and do not migrate. a separate pin is one line if that is
       # ever wanted: containers.ethie-homelab.nixpkgs = <path>.
       config = ./bellona-container.nix;
+      # binding a device node into the container is not enough: the unit's
+      # device cgroup denies it unless DeviceAllow names it too, and open()
+      # then fails with EPERM -- rclone's `fusermount3: failed to open
+      # /dev/fuse: Operation not permitted`. jellyfin's vaapi hits the same wall
+      # on /dev/dri and silently falls back to software encoding.
+      allowedDevices = [
+        {
+          node = "/dev/fuse";
+          modifier = "rwm";
+        }
+        {
+          node = "/dev/dri";
+          modifier = "rwm";
+        }
+      ];
       bindMounts =
         let
           rw = p: {
