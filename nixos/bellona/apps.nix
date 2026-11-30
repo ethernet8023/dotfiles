@@ -257,10 +257,6 @@ in
     };
     # the config file replaces the db-backed system config; see immichConfig.
     systemd.services.immich-server.environment.IMMICH_CONFIG_FILE = "${immichConfig}";
-    systemd.services.immich-server.after = [ "tank.mount" ];
-    systemd.services.immich-server.requires = [ "tank.mount" ];
-    systemd.services.immich-machine-learning.after = [ "tank.mount" ];
-    systemd.services.immich-machine-learning.requires = [ "tank.mount" ];
 
     # ── music ─────────────────────────────────────────────────────────────
     services.navidrome = {
@@ -284,8 +280,6 @@ in
         };
       };
     };
-    systemd.services.navidrome.after = [ "tank.mount" ];
-    systemd.services.navidrome.requires = [ "tank.mount" ];
 
     services.slskd = {
       enable = true;
@@ -306,8 +300,6 @@ in
         soulseek.listen_port = 50300;
       };
     };
-    systemd.services.slskd.after = [ "tank.mount" ];
-    systemd.services.slskd.requires = [ "tank.mount" ];
     # slskd validates its directories on startup and refuses to run if the
     # incomplete dir is missing -- it does not create it itself. the service
     # user already has group write on /tank/music/inbox, so create it in the
@@ -315,18 +307,9 @@ in
     systemd.services.slskd.preStart = ''
       ${pkgs.coreutils}/bin/mkdir -p /tank/music/inbox/.incomplete
     '';
-    networking.firewall.allowedTCPPorts = [
-      50300
-      8091
-    ];
-
     systemd.services.beets-import = {
       description = "import slskd downloads into the beets library";
-      after = [
-        "network.target"
-        "tank.mount"
-      ];
-      requires = [ "tank.mount" ];
+      after = [ "network.target" ];
       serviceConfig = {
         Type = "oneshot";
         User = "ethernet";
@@ -577,69 +560,6 @@ in
         };
       };
     };
-    systemd.services.syncthing.after = [ "tank.mount" ];
-    systemd.services.syncthing.requires = [ "tank.mount" ];
 
-    # ── Hermes session archive ────────────────────────────────────────────
-    # "every trace" = every Hermes home. phobos/deimos do not run Hermes, so
-    # the sources are the boxes that do. hardlink snapshots keep daily copies
-    # cheap on ZFS; nothing is ever deleted.
-    systemd.services.hermes-archive = {
-      description = "snapshot Hermes homes to tank/traces";
-      after = [
-        "network.target"
-        "tank.mount"
-      ];
-      requires = [ "tank.mount" ];
-      serviceConfig = {
-        Type = "oneshot";
-        User = "ethernet";
-        Group = "users";
-      };
-      script = ''
-        set -u
-        stamp=$(${pkgs.coreutils}/bin/date +%Y%m%d-%H%M%S)
-        snap_local() {
-          base=/tank/traces/hermes/bellona
-          ${pkgs.coreutils}/bin/mkdir -p "$base"
-          prev=$(${pkgs.findutils}/bin/find "$base" -mindepth 1 -maxdepth 1 -type d | ${pkgs.coreutils}/bin/sort | ${pkgs.coreutils}/bin/tail -n1)
-          dest="$base/$stamp"
-          if [ -n "$prev" ]; then
-            ${pkgs.rsync}/bin/rsync -a --link-dest="$prev" /home/ethernet/.ethernet-hermes/ "$dest/"
-          else
-            ${pkgs.rsync}/bin/rsync -a /home/ethernet/.ethernet-hermes/ "$dest/"
-          fi
-        }
-        snap_remote() {
-          host=$1
-          target=$2
-          path=$3
-          base=/tank/traces/hermes/$host
-          ${pkgs.coreutils}/bin/mkdir -p "$base"
-          prev=$(${pkgs.findutils}/bin/find "$base" -mindepth 1 -maxdepth 1 -type d | ${pkgs.coreutils}/bin/sort | ${pkgs.coreutils}/bin/tail -n1)
-          dest="$base/$stamp"
-          if [ -n "$prev" ]; then
-            ${pkgs.rsync}/bin/rsync -a --link-dest="$prev" \
-              -e "${pkgs.openssh}/bin/ssh -F none -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8" \
-              "$target:$path/" "$dest/" || true
-          else
-            ${pkgs.rsync}/bin/rsync -a \
-              -e "${pkgs.openssh}/bin/ssh -F none -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=8" \
-              "$target:$path/" "$dest/" || true
-          fi
-        }
-        snap_local
-        snap_remote luna ethie@luna.local /home/ethie/.hermes
-        snap_remote hermes ethie@hermes.local /home/ari/.hermes
-        snap_remote iris ethernet@iris.local /Users/ethernet/.hermes
-      '';
-    };
-    systemd.timers.hermes-archive = {
-      wantedBy = [ "timers.target" ];
-      timerConfig = {
-        OnCalendar = "04:00";
-        Persistent = true;
-      };
-    };
   };
 }

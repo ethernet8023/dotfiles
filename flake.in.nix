@@ -292,6 +292,17 @@
         #   }
         # );
 
+        # ethie's homelab on bellona: a systemd-nspawn container, NOT a host
+        # config. dahlia's flake declares the container shell (netns, bind
+        # mounts, autostart) and pulls this output by flake ref, so her
+        # evaluation never sees these modules. update it on the box with
+        # `sudo nixos-container update ethie-homelab`.
+        "ethie-homelab" = nixpkgs.lib.nixosSystem {
+          system = "x86_64-linux";
+          specialArgs = { inherit inputs; };
+          modules = [ ./nixos/bellona-container.nix ];
+        };
+
         # AMD + big vram server
         # nixos/hecate/hardware-configuration.nix was never committed, so this
         # can't evaluate -- it takes `nix flake check` down with it. generate

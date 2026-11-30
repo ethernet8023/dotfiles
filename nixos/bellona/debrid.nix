@@ -103,12 +103,8 @@ in
     systemd.services.rclone-debrid = {
       description = "mount Real-Debrid WebDAV on ${mountPoint}";
       wantedBy = [ "multi-user.target" ];
-      after = [
-        "network-online.target"
-        "tank.mount"
-      ];
+      after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      requires = [ "tank.mount" ];
       before = [ "jellyfin.service" ];
 
       preStart = ''
