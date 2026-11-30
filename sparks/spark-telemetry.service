@@ -1,0 +1,16 @@
+[Unit]
+Description=DGX Spark pair telemetry (nvidia-smi, tensorfold /health, request log)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ethernet
+Group=users
+WorkingDirectory=/home/ethernet/spark-telemetry
+ExecStart=/usr/bin/python3 /home/ethernet/spark-telemetry/spark-telemetry.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

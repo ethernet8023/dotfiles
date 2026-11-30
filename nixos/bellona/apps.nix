@@ -58,6 +58,7 @@ let
         inherit (a)
           title
           port
+          host
           subdomain
           unit
           healthPath
@@ -152,15 +153,28 @@ let
 
   sparksTemplate = ''
     <div data-hl="sparks">
+    <div class="flex justify-between">
+      <span class="size-h4 color-highlight">{{ .JSON.String "model" }}</span>
+      <span class="size-h6 {{ if .JSON.Bool "up" }}color-positive{{ else }}color-negative{{ end }}">{{ .JSON.String "state" }}</span>
+    </div>
+    <ul class="list-horizontal-text margin-top-10">
+      <li>{{ .JSON.String "spec" }}</li>
+    </ul>
+    <div class="size-h6 color-highlight margin-top-10">{{ .JSON.String "live" }}</div>
+    <ul class="list-horizontal-text margin-top-10">
+      <li>{{ .JSON.String "engine" }}</li>
+      <li>{{ .JSON.String "pair" }}</li>
+    </ul>
     {{ range .JSON.Array "nodes" }}
     <div class="flex justify-between margin-top-10">
-      <span class="size-h4 color-highlight">{{ .String "host" }}</span>
-      <span class="size-h6 {{ if .Bool "up" }}color-positive{{ else }}color-negative{{ end }}">{{ .String "status" }}</span>
+      <span class="size-h6 color-highlight">{{ .String "host" }}</span>
+      <span class="size-h6">{{ .String "line" }}</span>
     </div>
-    <ul class="list-horizontal-text">
-      {{ range .Array "lines" }}<li>{{ .String "" }}</li>{{ end }}
-    </ul>
     {{ end }}
+    {{ range .JSON.Array "activity" }}
+    <p class="size-h6 color-paragraph">{{ .String "line" }}</p>
+    {{ end }}
+    <p class="size-h6 margin-top-10"><a href="/sparks">live view →</a></p>
     </div>
   '';
 
@@ -231,14 +245,49 @@ let
     "home"
     "infra"
   ];
+  # the sparks collector is a telemetry source, not a service: it keeps its
+  # summary widget on the home page and gets the live view page instead of a
+  # status card and a wall tile.
+  statusSlugs = lib.filter (s: s != "sparks") orderedSlugs;
   # split-column tiles the cards two-wide on desktop and collapses to a single
   # column on mobile, which is the layout glance supports natively.
   wall = {
     type = "split-column";
     max-columns = 2;
-    widgets = map (s: appWidget s published.${s}) orderedSlugs;
+    widgets = map (s: appWidget s published.${s}) statusSlugs;
   };
-  appPages = map (s: appPage s published.${s}) orderedSlugs;
+  appPages = map (s: appPage s published.${s}) statusSlugs;
+  # the collector serves its own page and streams over SSE, so this is a real
+  # iframe rather than glance's extension widget (which fetches the body once,
+  # server-side, and would freeze the view at one snapshot). the summary widget
+  # below it is what keeps the page's 15s swap from replacing the whole page --
+  # an unmarked page takes the full-body fallback and would reload the iframe.
+  sparksPage = lib.optionals (published ? sparks) [
+    {
+      name = published.sparks.title;
+      slug = "sparks";
+      columns = [
+        {
+          size = "full";
+          widgets = [
+            {
+              type = "iframe";
+              title = "sparks";
+              source = "https://${published.sparks.subdomain}.${cfg.domain}/";
+              height = 780;
+            }
+            {
+              type = "custom-api";
+              title = "engine";
+              cache = "5s";
+              url = "${apiBase}/sparks";
+              template = sparksTemplate;
+            }
+          ];
+        }
+      ];
+    }
+  ];
 in
 {
   config = lib.mkIf cfg.enable {
@@ -516,7 +565,8 @@ in
             ];
           }
         ]
-        ++ appPages;
+        ++ appPages
+        ++ sparksPage;
       };
     };
 

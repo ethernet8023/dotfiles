@@ -48,7 +48,7 @@ let
         extra
         + lib.optionalString protect forwardAuth
         + ''
-          reverse_proxy 127.0.0.1:${toString upstream}
+          reverse_proxy ${upstream}
         '';
     };
 
@@ -117,7 +117,9 @@ in
         map (a: {
           name = "${a.subdomain}.${domain}";
           value = vhost {
-            upstream = a.port;
+            # registry apps default to loopback; the sparks collector carries
+            # its own host because it runs on phobos.
+            upstream = "${a.host}:${toString a.port}";
             protect = a.protect;
           };
         }) published

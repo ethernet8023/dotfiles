@@ -2,11 +2,12 @@
 """homelab status API for Glance and the Noctalia widget.
 
 Everything reported here comes from something already running on the box:
-VictoriaMetrics (node_exporter's systemd collector, the qbt exporter and the
-sparks' vLLM metrics), each app's own loopback listener, sysfs for the iGPU and
-the apps' own unauthenticated health endpoints. Every upstream call is
-best-effort: a missing exporter, a refused connection or an unconfigured HA
-token yields null/"unknown", never a 500.
+VictoriaMetrics (node_exporter's systemd collector and the qbt exporter), each
+app's own loopback listener, sysfs for the iGPU, the apps' own unauthenticated
+health endpoints, and -- for the two DGX Sparks -- the telemetry collector that
+runs on phobos (registry entry `sparks`), because neither Spark runs
+node_exporter. Every upstream call is best-effort: a missing exporter, a refused
+connection or an unconfigured HA token yields null/"unknown", never a 500.
 
 The app table is passed in as JSON by the flake (me.bellona.apps in
 registry.nix), so this service never keeps its own copy of the service list.
@@ -80,8 +81,8 @@ def get_text(url, timeout=3):
         return r.read(4096).decode("utf-8", "replace").strip()
 
 
-def probe(port, path="/"):
-    url = f"http://127.0.0.1:{port}{path}"
+def probe(host, port, path="/"):
+    url = f"http://{host}:{port}{path}"
     t0 = time.time()
     try:
         with OPENER.open(url, timeout=2) as r:
@@ -106,6 +107,10 @@ def prom(query):
 
 def pct(v):
     return "—" if v is None else f"{v * 100:.2f}%"
+
+
+def fmt(v, d=1):
+    return "—" if v is None else f"{float(v):.{d}f}"
 
 
 def info_for(app):
@@ -143,6 +148,9 @@ def info_for(app):
             return txt if txt not in ("", ".") else app.get("note", "")
         if flavor == "immich":
             return get_text("http://127.0.0.1:2283/api/server/ping")[:24] or app.get("note", "")
+        if flavor == "sparks":
+            s = sparks()
+            return f"{s['model']} · {s['live']}" if s["up"] else "collector unreachable"
     except Exception:
         return app.get("note", "")
     return app.get("note", "")
@@ -150,7 +158,7 @@ def info_for(app):
 
 def app_report(slug, app):
     unit = app.get("unit")
-    pr = probe(app.get("port"), app.get("healthPath") or "/")
+    pr = probe(app.get("host") or "127.0.0.1", app.get("port"), app.get("healthPath") or "/")
     now = None
     up_24 = up_7 = up_30 = None
     restarts = 0
@@ -358,46 +366,85 @@ def machine():
 
 
 def sparks():
+    """phobos + deimos, from the collector on phobos (registry entry `sparks`).
+
+    VictoriaMetrics only ever saw the engine's own counters, because neither
+    Spark runs node_exporter; the collector adds nvidia-smi per node, the
+    engine's /health, and its request log. Everything here is best-effort: a
+    dead collector reads as DOWN rather than raising.
+    """
+    app = APPS.get("sparks") or {}
+    host = app.get("host") or "127.0.0.1"
+    port = app.get("port") or 9110
+    empty = {
+        "up": False,
+        "model": "no engine",
+        "state": "DOWN",
+        "spec": "",
+        "live": "collector unreachable",
+        "engine": "",
+        "pair": "",
+        "nodes": [],
+        "activity": [],
+    }
+    try:
+        snap = get_json(f"http://{host}:{port}/stats", timeout=4)
+    except Exception:
+        return empty
+    sv = snap.get("serving") or {}
+    pair = sv.get("pair") or {}
     nodes = []
-    kv = prom("sum(tensorfold:kv_cache_usage_ratio)")
-    reqs = prom("sum(tensorfold:num_requests_running)")
-    wait = prom("sum(tensorfold:num_requests_waiting)")
-    tok = prom("sum(rate(tensorfold:generation_tokens_total[5m]))")
-    mem = prom("sum(tensorfold:device_memory_bytes)")
-    up = prom('up{job="vllm"}')
-    lines = []
-    if kv is not None:
-        lines.append(f"kv {kv * 100:.0f}%")
-    if reqs is not None:
-        lines.append(f"{reqs:.0f} running")
-    if wait is not None:
-        lines.append(f"{wait:.0f} waiting")
-    if tok is not None:
-        lines.append(f"{tok:.0f} tok/s")
-    if mem is not None:
-        lines.append(f"{mem / 2**30:.1f}G vram")
-    nodes.append(
-        {
-            "host": "phobos",
-            "up": bool(up),
-            "status": "UP" if up else "DOWN",
-            "lines": lines or ["no metrics"],
-        }
+    for n in snap.get("nodes") or []:
+        g = (n.get("gpus") or [{}])[0]
+        nodes.append(
+            {
+                "host": n.get("host", "?"),
+                "up": bool(n.get("up")),
+                "line": (
+                    f"gpu {fmt(g.get('util'), 0)}% · {fmt(g.get('temp'), 0)}C · "
+                    f"{fmt(g.get('power'), 0)}W · mem {fmt(n.get('mem_pct'), 0)}%"
+                ),
+            }
+        )
+    activity = []
+    for e in (snap.get("activity") or [])[-4:]:
+        ago = fmt(e.get("ago"), 0)
+        if e.get("kind") == "warn":
+            activity.append({"line": f"{ago}s ago · {str(e.get('text', ''))[:90]}"})
+            continue
+        mode = f"thinking/{e.get('effort')}" if e.get("thinking") else "no thinking"
+        activity.append(
+            {
+                "line": f"{ago}s ago · {fmt(e.get('tokens'), 0)} tok from "
+                f"{fmt(e.get('prompt'), 0)} prompt · {mode}"
+            }
+        )
+    spec = " · ".join(
+        x
+        for x in (
+            f"{sv['context'] // 1024}k ctx" if sv.get("context") else None,
+            f"{sv['parallel']} streams" if sv.get("parallel") else None,
+            "thinking" if sv.get("thinking") else ("no thinking" if sv.get("thinking") is False else None),
+        )
+        if x
     )
-    broken = prom("tensorfold:pair_broken")
-    stalled = prom("tensorfold:pair_stalled")
-    if broken is None:
-        d_lines = ["via phobos (no pair metrics)"]
-        d_up = False
-    else:
-        d_lines = ["pair ok" if broken == 0 else "PAIR BROKEN"]
-        if stalled is not None:
-            d_lines.append(f"{stalled:.0f} stalled")
-        d_up = broken == 0
-    nodes.append(
-        {"host": "deimos", "up": d_up, "status": "UP" if d_up else "DOWN", "lines": d_lines}
-    )
-    return {"nodes": nodes}
+    return {
+        "up": sv.get("state") == "ready",
+        "model": sv.get("model") or "no engine",
+        "state": "WARMING" if sv.get("warming") else str(sv.get("state") or "down").upper(),
+        "spec": spec,
+        "live": (
+            f"{fmt(sv.get('engine_tps'))} tok/s · {fmt(sv.get('connections'), 0)} in flight "
+            f"({fmt(sv.get('inflight_tokens'), 0)} tok) · {fmt(sv.get('waiting'), 0)} waiting"
+        ),
+        "engine": (
+            f"vram {fmt(sv.get('engine_mem_gib'))}G · kv {fmt(sv.get('kv_pct'), 0)}% · "
+            f"draft {fmt(sv.get('mtp_accept_pct'), 0)}%"
+        ),
+        "pair": "PAIR BROKEN" if pair.get("broken") else ("pair stalled" if pair.get("stalled") else "pair ok"),
+        "nodes": nodes,
+        "activity": activity,
+    }
 
 
 def torrents():
@@ -435,7 +482,7 @@ def presence():
 
 def summary():
     spark_lines = [
-        {"host": n["host"], "line": " · ".join(n["lines"])} for n in sparks()["nodes"]
+        {"host": n["host"], "line": n["line"]} for n in sparks()["nodes"]
     ]
     tor = torrents()
     headline = " · ".join(

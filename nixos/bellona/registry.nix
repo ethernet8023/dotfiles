@@ -100,6 +100,19 @@ in
         group = "infra";
         note = "metrics";
       };
+      sparks = {
+        title = "Sparks";
+        # the collector runs on phobos (rank 0's host), not in this container:
+        # neither Spark runs node_exporter, so it is the only per-node GPU
+        # source, and it is also what feeds the live view and the home widget.
+        host = "192.168.2.159";
+        port = 9110;
+        subdomain = "sparks";
+        healthPath = "/health";
+        flavor = "sparks";
+        group = "infra";
+        note = "phobos + deimos telemetry";
+      };
       hermes = {
         title = "Hermes";
         port = 9120;
@@ -135,7 +148,17 @@ in
           };
           port = lib.mkOption {
             type = lib.types.port;
-            description = "loopback port the app listens on";
+            description = "port the app listens on";
+          };
+          host = lib.mkOption {
+            type = lib.types.str;
+            default = "127.0.0.1";
+            description = ''
+              address the app answers on. the loopback default keeps every
+              vhost local; a LAN address points the vhost and the status probe
+              at a service running on another machine (the sparks' telemetry
+              collector lives on phobos, not in this container).
+            '';
           };
           subdomain = lib.mkOption {
             type = lib.types.nullOr lib.types.str;
@@ -165,6 +188,7 @@ in
               "forgejo"
               "jellyfin"
               "cctrack"
+              "sparks"
             ];
             default = "generic";
             description = "which service-specific line homelab-api reports";
