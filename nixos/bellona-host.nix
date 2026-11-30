@@ -139,7 +139,10 @@ in
       ephemeral = false;
       privateNetwork = false;
       restartIfChanged = true;
-      flake = "github:ethernet8023/dotfiles/master#ethie-homelab";
+      # no fragment: nixos-container appends its own `#nixosConfigurations.…`
+      # to this value, and it always builds the `container` attr (see
+      # flake.in.nix). a `#attr` here becomes a double-# ref and matches nothing.
+      flake = "github:ethernet8023/dotfiles/master";
       bindMounts =
         let
           rw = p: {

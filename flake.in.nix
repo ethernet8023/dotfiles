@@ -103,6 +103,24 @@
         };
       };
 
+      # ethie's homelab on bellona: a systemd-nspawn container, NOT a host
+      # config. dahlia's flake declares the container shell (netns, bind mounts,
+      # autostart) and pulls this output by flake ref, so her evaluation never
+      # sees these modules.
+      #
+      # it has to be exported as `container`: nixos-container's update path
+      # builds `nixosConfigurations."container"` unconditionally (the attr name
+      # is a hardcoded default that only a `--flake ref#attr` on the command
+      # line can change, and the declarative module never passes one), and it
+      # appends its own `#nixosConfigurations.…` to whatever FLAKE= holds -- so
+      # the configured ref must carry no fragment either. the second name is an
+      # alias for humans reading the flake.
+      ethie-homelab-system = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        specialArgs = { inherit inputs; };
+        modules = [ ./nixos/bellona-container.nix ];
+      };
+
       base-modules = [
         agenix.nixosModules.default
         nur.modules.nixos.default
@@ -292,16 +310,12 @@
         #   }
         # );
 
-        # ethie's homelab on bellona: a systemd-nspawn container, NOT a host
-        # config. dahlia's flake declares the container shell (netns, bind
-        # mounts, autostart) and pulls this output by flake ref, so her
-        # evaluation never sees these modules. update it on the box with
+        # see the `ethie-homelab-system` binding above for why this is named
+        # `container` and why the flake ref in nixos/bellona-host.nix carries no
+        # fragment. update it on the box with
         # `sudo nixos-container update ethie-homelab`.
-        "ethie-homelab" = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs = { inherit inputs; };
-          modules = [ ./nixos/bellona-container.nix ];
-        };
+        "container" = ethie-homelab-system;
+        "ethie-homelab" = ethie-homelab-system;
 
         # AMD + big vram server
         # nixos/hecate/hardware-configuration.nix was never committed, so this
