@@ -306,10 +306,10 @@ in
     };
     # the config file replaces the db-backed system config; see immichConfig.
     systemd.services.immich-server.environment.IMMICH_CONFIG_FILE = "${immichConfig}";
-    systemd.services.immich-server.after = [ "tank.mount" ];
-    systemd.services.immich-server.requires = [ "tank.mount" ];
-    systemd.services.immich-machine-learning.after = [ "tank.mount" ];
-    systemd.services.immich-machine-learning.requires = [ "tank.mount" ];
+    systemd.services.immich-server.after = [ "zfs-mount.service" ];
+    systemd.services.immich-server.requires = [ "zfs-mount.service" ];
+    systemd.services.immich-machine-learning.after = [ "zfs-mount.service" ];
+    systemd.services.immich-machine-learning.requires = [ "zfs-mount.service" ];
 
     # ── music ─────────────────────────────────────────────────────────────
     services.navidrome = {
@@ -333,8 +333,8 @@ in
         };
       };
     };
-    systemd.services.navidrome.after = [ "tank.mount" ];
-    systemd.services.navidrome.requires = [ "tank.mount" ];
+    systemd.services.navidrome.after = [ "zfs-mount.service" ];
+    systemd.services.navidrome.requires = [ "zfs-mount.service" ];
 
     services.slskd = {
       enable = true;
@@ -355,8 +355,8 @@ in
         soulseek.listen_port = 50300;
       };
     };
-    systemd.services.slskd.after = [ "tank.mount" ];
-    systemd.services.slskd.requires = [ "tank.mount" ];
+    systemd.services.slskd.after = [ "zfs-mount.service" ];
+    systemd.services.slskd.requires = [ "zfs-mount.service" ];
     # slskd validates its directories on startup and refuses to run if the
     # incomplete dir is missing -- it does not create it itself. the service
     # user already has group write on /tank/music/inbox, so create it in the
@@ -373,9 +373,9 @@ in
       description = "import slskd downloads into the beets library";
       after = [
         "network.target"
-        "tank.mount"
+        "zfs-mount.service"
       ];
-      requires = [ "tank.mount" ];
+      requires = [ "zfs-mount.service" ];
       serviceConfig = {
         Type = "oneshot";
         User = "ethernet";
@@ -627,8 +627,8 @@ in
         };
       };
     };
-    systemd.services.syncthing.after = [ "tank.mount" ];
-    systemd.services.syncthing.requires = [ "tank.mount" ];
+    systemd.services.syncthing.after = [ "zfs-mount.service" ];
+    systemd.services.syncthing.requires = [ "zfs-mount.service" ];
 
     # ── Hermes session archive ────────────────────────────────────────────
     # "every trace" = every Hermes home. phobos/deimos do not run Hermes, so
@@ -638,9 +638,9 @@ in
       description = "snapshot Hermes homes to tank/traces";
       after = [
         "network.target"
-        "tank.mount"
+        "zfs-mount.service"
       ];
-      requires = [ "tank.mount" ];
+      requires = [ "zfs-mount.service" ];
       serviceConfig = {
         Type = "oneshot";
         User = "ethernet";

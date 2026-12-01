@@ -17,7 +17,7 @@
 #
 # state stays on the NVMe: repos, the sqlite db, lfs blobs and app.ini are
 # appdata-scale, and a stateDir under /tank would race the pool -- tmpfiles
-# would create it on the root fs before tank.mount shadows it, and anything
+# would create it on the root fs before zfs-mount.service mounts /tank, and anything
 # written in between disappears behind the mount.
 {
   config,

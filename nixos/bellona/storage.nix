@@ -185,14 +185,14 @@ in
     };
 
     # samba and the backup job need the pool mounted before they start.
-    systemd.services.samba-smbd.after = [ "tank.mount" ];
-    systemd.services.samba-smbd.requires = [ "tank.mount" ];
-    systemd.services.samba-nmbd.after = [ "tank.mount" ];
-    systemd.services.samba-nmbd.requires = [ "tank.mount" ];
-    systemd.services.samba-winbindd.after = [ "tank.mount" ];
-    systemd.services.samba-winbindd.requires = [ "tank.mount" ];
-    systemd.services.restic-backups-tank.after = [ "tank.mount" ];
-    systemd.services.restic-backups-tank.requires = [ "tank.mount" ];
+    systemd.services.samba-smbd.after = [ "zfs-mount.service" ];
+    systemd.services.samba-smbd.requires = [ "zfs-mount.service" ];
+    systemd.services.samba-nmbd.after = [ "zfs-mount.service" ];
+    systemd.services.samba-nmbd.requires = [ "zfs-mount.service" ];
+    systemd.services.samba-winbindd.after = [ "zfs-mount.service" ];
+    systemd.services.samba-winbindd.requires = [ "zfs-mount.service" ];
+    systemd.services.restic-backups-tank.after = [ "zfs-mount.service" ];
+    systemd.services.restic-backups-tank.requires = [ "zfs-mount.service" ];
 
     networking.firewall.allowedTCPPorts = [
       139

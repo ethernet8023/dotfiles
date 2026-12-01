@@ -105,10 +105,10 @@ in
       wantedBy = [ "multi-user.target" ];
       after = [
         "network-online.target"
-        "tank.mount"
+        "zfs-mount.service"
       ];
       wants = [ "network-online.target" ];
-      requires = [ "tank.mount" ];
+      requires = [ "zfs-mount.service" ];
       before = [ "jellyfin.service" ];
 
       preStart = ''

@@ -110,8 +110,8 @@ in
         };
       };
     };
-    systemd.services.loki.after = [ "tank.mount" ];
-    systemd.services.loki.requires = [ "tank.mount" ];
+    systemd.services.loki.after = [ "zfs-mount.service" ];
+    systemd.services.loki.requires = [ "zfs-mount.service" ];
 
     services.alloy = {
       enable = true;
