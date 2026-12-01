@@ -66,6 +66,12 @@
       # how you get a browser whose binary disagrees with its properties.json.
       # Exempted in checkNixpkgsVersions below.
       camoufox-nix.url = "github:maximoffua/camoufox-nix";
+      # NOT followsNixpkgs: albedo's package seals a uv2nix python kernel and
+      # builds its Gleam daemon + Rust/Go clients against the nixpkgs it pins
+      # and tests with, so overriding that input breaks the build. pre-alpha,
+      # so pinned by rev instead of tracking main. Exempted in
+      # checkNixpkgsVersions below.
+      albedo.url = "git+https://tangled.org/okami.mom/albedo?rev=7eb1e1e348737a807304a32fbd22c9234400bf75";
     };
 
   outputs =
@@ -227,10 +233,12 @@
 
             # hm-level modules for ethernet's user config: hermes-agent declares
             # services.hermes-agent; agenix decrypts the shared gateway token
-            # (home.age, see bellona-ether.nix).
+            # (home.age, see bellona-ether.nix); albedo declares
+            # programs/services.albedo (home-manager/hosts/bellona.nix).
             home-manager.sharedModules = [
               inputs.hermes-agent.homeManagerModules.default
               inputs.agenix.homeManagerModules.default
+              inputs.albedo.homeModules.default
             ];
           };
       };
@@ -349,6 +357,7 @@
             "root"
             "hermes-agent"
             "camoufox-nix"
+            "albedo"
           ];
           unexpected = lib.subtractLists allowed owners;
         in

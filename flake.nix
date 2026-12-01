@@ -9,6 +9,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
       url = "github:ryantm/agenix";
     };
+    albedo.url = "git+https://tangled.org/okami.mom/albedo?rev=7eb1e1e348737a807304a32fbd22c9234400bf75";
     base16.url = "github:SenchoPens/base16.nix";
     camoufox-nix.url = "github:maximoffua/camoufox-nix";
     catppuccin-userstyles-export = {

@@ -142,6 +142,53 @@ in
     environmentFiles = [ "${config.home.homeDirectory}/.config/hermes/secrets.env" ];
   };
 
+  # ── albedo: coding-agent daemon + web canvas ─────────────────────────────
+  #
+  # the daemon is a systemd *user* unit; linger (nixos/bellona-ether.nix) keeps
+  # it running while i'm logged out, same as hermes. sessions and provider
+  # creds live in ~/.albedo; `albedo` is the terminal client, `albedo web` the
+  # gateway. the package comes from inputs.albedo (flake.in.nix, pinned rev)
+  # via the hm module in home-manager.sharedModules -- nothing to pass here.
+  programs.albedo.enable = true;
+
+  services.albedo = {
+    enable = true;
+
+    # inference on the spark pair: same endpoint luna's `spark` alias and
+    # hermes above use. `openai` is albedo's generic OpenAI-compatible
+    # provider; the EXL3 server speaks chat_completions, not the module's
+    # default protocol ("responses"). apiKey is a placeholder -- the server
+    # ignores it, but the provider refuses a profile with no credential.
+    settings = {
+      config.active = "local";
+      config.providers.local = {
+        extension = "openai";
+        baseUrl = "http://192.168.2.159:8888/v1";
+        protocol = "chat_completions";
+        model = "DeepSeek-V4.1-Flash-1017";
+        apiKey = "local";
+      };
+    };
+
+    # the web canvas, reachable from my other devices.
+    #
+    # bind 0.0.0.0 on purpose: bellona is a *shared* tailnet node, so it has a
+    # different address in each tailnet's view (100.95.51.7 from mine,
+    # 100.80.221.70 from dahlia's). binding either one refuses requests that
+    # arrive addressed to the other. the gateway's network filter is what
+    # actually scopes it: tailnet clients only, so nothing on dahlia's LAN
+    # reaches it and her firewall needs no extra port.
+    #
+    # sign-in stays required (noAuth left null: non-loopback listeners must
+    # sign in). open the link the gateway prints -- it carries the key -- or
+    # `albedo web --new-link` to rotate it.
+    web = {
+      enable = true;
+      bindURL = "http://0.0.0.0:4317";
+      allowedNetworks = [ "100.64.0.0/10" ];
+    };
+  };
+
   # qbittorrent-nox seeds the pirateface.co torrents in ~/pirateface-seeds. a
   # user unit so it reads my files with no sudo; linger (nixos/bellona-ether.nix)
   # keeps it running while i'm logged out.
