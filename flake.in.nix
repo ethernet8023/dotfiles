@@ -219,12 +219,6 @@
               inputs.agenix.nixosModules.default
               ./nixos/bellona-ether.nix
             ];
-
-            # the ethie-homelab container's config is its own evalModules call,
-            # so the agenix module it imports there has to be handed `inputs`
-            # explicitly (module args do not cross that boundary).
-            containers.ethie-homelab.specialArgs = { inherit inputs; };
-
             home-manager.extraSpecialArgs.hermes-agent-package =
               inputs.hermes-agent.packages.x86_64-linux.default;
 
@@ -297,17 +291,6 @@
         #     ];
         #   }
         # );
-
-        # NOT the deploy path. the container that runs is built as part of
-        # nixosConfigurations.bellona (dahlia's flake) through the declarative
-        # `config` mode in nixos/bellona-host.nix. this output exists so the
-        # container's system can be built and tested from this repo alone:
-        # `nix build .#nixosConfigurations.ethie-homelab.config.system.build.toplevel`.
-        "ethie-homelab" = nixpkgs.lib.nixosSystem {
-          system = "x86_64-linux";
-          specialArgs = { inherit inputs; };
-          modules = [ ./nixos/bellona-container.nix ];
-        };
 
         # AMD + big vram server
         # nixos/hecate/hardware-configuration.nix was never committed, so this

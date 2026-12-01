@@ -1,6 +1,6 @@
-# nixos/bellona-ether.nix — everything ethernet that still runs on bellona's
-# host system (dahlia's box; its machine flake is checked out at
-# /home/shared/flake there and evaluated as nixosConfigurations.bellona).
+# nixos/bellona-ether.nix — everything ethernet, system-level, on bellona
+# (dahlia's box; its machine flake is checked out at /home/shared/flake there
+# and evaluated as nixosConfigurations.bellona).
 #
 # dahlia's flake declares the machine and nothing else: no home-manager, no
 # per-user config. this is the ONE module her nixosSystem imports to merge
@@ -8,14 +8,6 @@
 #
 #   ethie-dotfiles = github:ethernet8023/dotfiles;    # her inputs
 #   ethie-dotfiles.nixosModules.bellona;              # her modules
-#
-# what it now contains is only the host half: the user account, the hm half
-# (hermes-agent, cctrack and qbt are user units, and `hermes` has to stay
-# runnable over ssh), and nixos/bellona-host.nix -- the ZFS pool, the firewall
-# and the declaration of the `ethie-homelab` container. every service she runs
-# lives in that container, built from THIS flake as
-# nixosConfigurations.ethie-homelab, so dahlia's evaluation never sees her
-# service modules.
 #
 # the wrapper (flake.in.nix) drags home-manager in from OUR pin and hands
 # hermes-agent to the hm module from our lock too, so her flake stays two
@@ -30,7 +22,7 @@ let
 in
 {
   imports = [
-    ./bellona-host.nix
+    ./bellona/default.nix
   ];
 
   # beeper-server (nix/pkgs/beeper-server.nix) carries the same unfree license

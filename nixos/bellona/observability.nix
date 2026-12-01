@@ -110,6 +110,8 @@ in
         };
       };
     };
+    systemd.services.loki.after = [ "tank.mount" ];
+    systemd.services.loki.requires = [ "tank.mount" ];
 
     services.alloy = {
       enable = true;
@@ -170,5 +172,7 @@ in
         }
       ];
     };
+
+    networking.firewall.allowedTCPPorts = [ 9100 ];
   };
 }

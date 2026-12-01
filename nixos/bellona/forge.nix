@@ -155,7 +155,21 @@ in
       '';
     };
 
-    # 2222 is scoped by the host's firewall (nixos/bellona-host.nix): one netns,
-    # one ruleset. see there for the head-of-nixos-fw inserts.
+    # the router forwards only 443, but scope 2222 explicitly rather than
+    # leaning on that: accept the house LAN, the tailnet and loopback, refuse
+    # everything else. inserted at the head of nixos-fw so a stranger cannot
+    # reach the port even if it is ever forwarded, and refused rather than
+    # dropped so clients fail fast. same shape as the :22 block in ingress.nix;
+    # both are dport-scoped, so the two sets cannot shadow each other.
+    networking.firewall.extraCommands = ''
+      iptables -w -I nixos-fw 1 -p tcp --dport 2222 -s 192.168.2.0/24 -j nixos-fw-accept
+      iptables -w -I nixos-fw 2 -p tcp --dport 2222 -s 100.64.0.0/10 -j nixos-fw-accept
+      iptables -w -I nixos-fw 3 -p tcp --dport 2222 -s 127.0.0.0/8 -j nixos-fw-accept
+      iptables -w -I nixos-fw 4 -p tcp --dport 2222 -j nixos-fw-refuse
+      ip6tables -w -I nixos-fw 1 -p tcp --dport 2222 -s fd7a:115c:a1e0::/48 -j nixos-fw-accept
+      ip6tables -w -I nixos-fw 2 -p tcp --dport 2222 -s fe80::/10 -j nixos-fw-accept
+      ip6tables -w -I nixos-fw 3 -p tcp --dport 2222 -s ::1/128 -j nixos-fw-accept
+      ip6tables -w -I nixos-fw 4 -p tcp --dport 2222 -j nixos-fw-refuse
+    '';
   };
 }
