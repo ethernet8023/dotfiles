@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# net-check -- compare the fleet network plan in fleet/inventory.nix against what
+# the machines actually report, and print a pass/drift table.
+#
+# this is the "chart that checks it is set up": every line is a fact from the
+# plan next to the observed value. it exits non-zero when anything drifts, so it
+# can gate a deploy or just answer "is the house still the way I left it".
+#
+#   bin/net-check              # local + LAN probes
+#   bin/net-check --remote     # also probe phobos over ssh (subnet route)
+set -uo pipefail
+export PATH="/run/wrappers/bin:/run/current-system/sw/bin:/etc/profiles/per-user/$(id -un)/bin:/usr/bin:/bin"
+
+for tool in jq nix-instantiate ip curl getent; do
+  command -v "$tool" >/dev/null 2>&1 || {
+    echo "missing $tool" >&2
+    exit 2
+  }
+done
+
+repo=$(git rev-parse --show-toplevel 2>/dev/null) || {
+  echo "not in a git checkout" >&2
+  exit 2
+}
+plan=$(nix-instantiate --eval --strict --json "$repo/fleet/inventory.nix" 2>/dev/null) || {
+  echo "fleet/inventory.nix did not evaluate" >&2
+  exit 2
+}
+
+domain=$(jq -r '.domain' <<<"$plan")
+bellona_lan=$(jq -r '.hosts.bellona.lan' <<<"$plan")
+phobos_lan=$(jq -r '.hosts.phobos.lan' <<<"$plan")
+
+drift=0
+fail=0
+
+row() { # row <status> <check> <detail>
+  case $1 in
+  DRIFT) drift=$((drift + 1)) ;;
+  FAIL) fail=$((fail + 1)) ;;
+  esac
+  printf '%-6s %-34s %s\n' "$1" "$2" "$3"
+}
+
+# ---- this machine -----------------------------------------------------------
+me=$(hostname -s)
+want=$(jq -r --arg h "$me" '.hosts[$h].lan // empty' <<<"$plan")
+have=$(ip -4 -br addr show scope global 2>/dev/null | awk '{print $3}' | cut -d/ -f1 | head -1)
+if [[ -n $want ]]; then
+  if [[ $have == "$want" ]]; then
+    row OK "local address ($me)" "$have"
+  else
+    row DRIFT "local address ($me)" "plan $want, observed $have"
+  fi
+else
+  row SKIP "local address ($me)" "no fixed LAN address in the plan"
+fi
+
+# ---- neighbours -------------------------------------------------------------
+while read -r host ip; do
+  [[ $ip == null || -z $ip ]] && continue
+  if ping -c1 -W1 "$ip" >/dev/null 2>&1; then
+    row OK "reachable ($host)" "$ip"
+  else
+    row FAIL "reachable ($host)" "$ip did not answer"
+  fi
+  want_mac=$(jq -r --arg h "$host" '.hosts[$h].mac // empty' <<<"$plan")
+  have_mac=$(ip neigh show "$ip" 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "lladdr") print $(i + 1)}')
+  # a host does not arp for itself; only check peers
+  if [[ -n $want_mac && $host != "$me" ]]; then
+    if [[ $have_mac == "$want_mac" ]]; then
+      row OK "mac ($host)" "$have_mac"
+    else
+      row DRIFT "mac ($host)" "plan $want_mac, observed ${have_mac:-none}"
+    fi
+  fi
+done < <(jq -r '.hosts | to_entries[] | "\(.key) \(.value.lan)"' <<<"$plan")
+
+# ---- how bellona is reached -------------------------------------------------
+dev=$(ip route get "$bellona_lan" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+if [[ $dev == tailscale* ]]; then
+  row OK "path to bellona" "via $dev (tailnet subnet route)"
+elif [[ -n $dev ]]; then
+  row OK "path to bellona" "via $dev (house LAN)"
+else
+  row FAIL "path to bellona" "no route to $bellona_lan"
+fi
+
+# ---- name resolution --------------------------------------------------------
+answer=$(getent ahostsv4 "$domain" 2>/dev/null | awk 'NR == 1 {print $1}')
+if [[ $answer == "$bellona_lan" ]]; then
+  row OK "$domain resolves" "$answer (split DNS)"
+elif [[ -n $answer ]]; then
+  row DRIFT "$domain resolves" "$answer -- split DNS not active, this is the public record"
+else
+  row FAIL "$domain resolves" "no answer"
+fi
+
+# ---- shares -----------------------------------------------------------------
+while read -r share; do
+  unit="mnt-bellona-${share}"
+  state=$(systemctl is-active "${unit}.automount" 2>/dev/null)
+  if [[ $state != active ]]; then
+    row FAIL "mount $share" "${unit}.automount is ${state:-missing}"
+    continue
+  fi
+  if timeout 8 ls "/mnt/bellona/$share" >/dev/null 2>&1; then
+    row OK "mount $share" "automount active, directory lists"
+  else
+    row FAIL "mount $share" "automount active but the share did not open"
+  fi
+done < <(jq -r '.shares | to_entries[] | select(.value.host == "bellona" and (.value.clientMount != false)) | .key' <<<"$plan")
+
+# ---- auth plane -------------------------------------------------------------
+code=$(curl -s -o /dev/null -m 8 -w '%{http_code}' "https://media.${domain}" 2>/dev/null)
+case $code in
+200) row OK "authelia on media.$domain" "200 -- bypassed from here" ;;
+302) row DRIFT "authelia on media.$domain" "302 -- gated from here; the trusted-network rule is not live" ;;
+000) row FAIL "authelia on media.$domain" "no answer" ;;
+*) row DRIFT "authelia on media.$domain" "unexpected HTTP $code" ;;
+esac
+
+# ---- subnet router ----------------------------------------------------------
+if [[ ${1:-} == --remote ]]; then
+  out=$(timeout 12 ssh -F none -o BatchMode=yes -o ConnectTimeout=4 -o StrictHostKeyChecking=accept-new \
+    "ethernet@${phobos_lan}" 'sysctl -n net.ipv4.ip_forward; tailscale debug prefs 2>/dev/null | grep -o "192\.168\.2\.0/24" | head -1' 2>/dev/null)
+  fwd=$(sed -n 1p <<<"$out")
+  routes=$(sed -n 2p <<<"$out")
+  [[ $fwd == 1 ]] && row OK "phobos forwarding" "net.ipv4.ip_forward=1" ||
+    row DRIFT "phobos forwarding" "net.ipv4.ip_forward=${fwd:-unknown}"
+  if grep -q '192.168.2.0/24' <<<"$routes"; then
+    row OK "phobos subnet route" "advertising 192.168.2.0/24"
+  else
+    row DRIFT "phobos subnet route" "not advertised (${routes:-no answer})"
+  fi
+fi
+
+# ---- summary ----------------------------------------------------------------
+echo
+printf '%d drift, %d fail\n' "$drift" "$fail"
+[[ $drift -eq 0 && $fail -eq 0 ]]

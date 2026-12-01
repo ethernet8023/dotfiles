@@ -195,3 +195,11 @@ status:
   hostline iris    "ssh -F none -o BatchMode=yes ethernet@iris.local"              '$HOME/dotfiles' ''
   hostline bellona "ssh -F none -o BatchMode=yes ethernet@100.95.51.7"             /home/shared/flake ''
   echo "(iris = darwin, bellona = dahlia's flake: no local closure to diff -- compare by eye)"
+
+# network plan vs reality (fleet/inventory.nix against the live machines)
+net-check:
+  ./bin/net-check
+
+# same, plus the phobos subnet-router probe over ssh
+net-check-remote:
+  ./bin/net-check --remote
