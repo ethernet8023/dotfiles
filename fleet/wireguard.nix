@@ -28,7 +28,11 @@
     address = "10.13.13.1/24";
     publicKey = "XjrwQf1PXWH0tNGcxH04zhMRBinXR06MD2sLprRv2Dg=";
     lanAddress = "192.168.2.59";
+    # what a client points its resolver at while the tunnel is up, and the
+    # domain that resolver is authoritative for (bellona's dnsmasq).
+    dnsAddress = "10.13.13.1";
   };
+  domain = (import ./inventory.nix).domain;
 
   # 10.13.13.0/24 is free on every box (the LAN is 192.168.2.0/24, docker uses
   # 172.x, the spark fabrics 192.168.100/101).

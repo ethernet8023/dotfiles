@@ -148,10 +148,19 @@ networking.firewall.allowedTCPPorts = [ 53 ];
 networking.firewall.allowedUDPPorts = [ 53 ];
 ```
 
-Then in the tailscale admin console, DNS -> split DNS -> add `packet.dog` with
-nameserver `192.168.2.59`. Devices using tailscale DNS (luna, hermes, iris) then
-resolve the portal to the LAN address; with the phobos route up, that address
-works off-LAN too.
+Clients get that answer through the tunnel, not through a tailnet setting: the
+client module enables systemd-resolved and, when `wg0` comes up, runs
+
+```
+resolvectl dns wg0 10.13.13.1
+resolvectl domain wg0 '~packet.dog'
+```
+
+so only `*.packet.dog` is routed to bellona's dnsmasq and every other name keeps
+the machine's normal resolver. This is the durable version of split DNS: it needs
+no tailnet entry, and it survives tailscale being removed. `~wg.packet.dog` still
+follows the WAN address through the `server=` exception above, so the tunnel's own
+endpoint keeps resolving to the public IP.
 
 Why answer the LAN address and not the tailnet one: the tailnet address of a
 shared node is not bindable on bellona (the box only owns 100.80.221.70 on
