@@ -175,17 +175,36 @@ in
     # store path is read-only -- a symlink there kills startup with
     # "Read-only file system: .../plugins/sso-auth/meta.json". the copy is made
     # writable so it can do that, and the config is copied on every start -- see
-    # the notes on jellyfinSsoConfig. done in preStart rather than tmpfiles so it
-    # runs as jellyfin, after the data dir exists, with no rule-ordering to get
-    # wrong.
-    systemd.services.jellyfin.preStart = lib.mkAfter ''
-      ${pkgs.coreutils}/bin/mkdir -p /var/lib/jellyfin/plugins/configurations
-      ${pkgs.coreutils}/bin/rm -rf /var/lib/jellyfin/plugins/sso-auth
-      ${pkgs.coreutils}/bin/cp -r ${jellyfinSso} /var/lib/jellyfin/plugins/sso-auth
-      ${pkgs.coreutils}/bin/chmod -R u+w /var/lib/jellyfin/plugins/sso-auth
-      ${pkgs.coreutils}/bin/install -m 0600 ${jellyfinSsoConfig} \
-        /var/lib/jellyfin/plugins/configurations/f5538c3a-1bce-4b8c-b8a5-bc1a0fffdf27.xml
-    '';
+    # the notes on jellyfinSsoConfig.
+    #
+    # a separate unit rather than jellyfin's preStart: the nixpkgs module's
+    # preStart ends with `exit 0` when encoding.xml is already correct, so
+    # anything appended to that script (mkAfter) never runs on a box whose
+    # encoding config is settled -- which is every box after the first start.
+    systemd.services.jellyfin-plugins = {
+      description = "copy jellyfin's SSO plugin into a writable plugin dir";
+      before = [ "jellyfin.service" ];
+      after = [ "systemd-tmpfiles-setup.service" ];
+      wantedBy = [ "jellyfin.service" ];
+      # a restart of jellyfin has to re-copy, or the plugin keeps whatever the
+      # last run left behind.
+      partOf = [ "jellyfin.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        User = "jellyfin";
+        Group = "jellyfin";
+      };
+      script = ''
+        set -euo pipefail
+        ${pkgs.coreutils}/bin/mkdir -p /var/lib/jellyfin/plugins/configurations
+        ${pkgs.coreutils}/bin/rm -rf /var/lib/jellyfin/plugins/sso-auth
+        ${pkgs.coreutils}/bin/cp -r ${jellyfinSso} /var/lib/jellyfin/plugins/sso-auth
+        ${pkgs.coreutils}/bin/chmod -R u+w /var/lib/jellyfin/plugins/sso-auth
+        ${pkgs.coreutils}/bin/install -m 0600 ${jellyfinSsoConfig} \
+          /var/lib/jellyfin/plugins/configurations/f5538c3a-1bce-4b8c-b8a5-bc1a0fffdf27.xml
+      '';
+    };
 
     # the startup wizard, minus the clicking. jellyfin creates its own first
     # user at boot -- named after the service user, no password, admin -- and
