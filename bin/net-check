@@ -122,17 +122,23 @@ esac
 
 # ---- subnet router ----------------------------------------------------------
 if [[ ${1:-} == --remote ]]; then
+  # advertised is not the same as approved: the admin console has to approve the
+  # route before tailscaled installs it, and only then does it show up in the
+  # peer's PrimaryRoutes on other machines.
   out=$(timeout 12 ssh -F none -o BatchMode=yes -o ConnectTimeout=4 -o StrictHostKeyChecking=accept-new \
-    "ethernet@${phobos_lan}" 'sysctl -n net.ipv4.ip_forward; tailscale debug prefs 2>/dev/null | grep -o "192\.168\.2\.0/24" | head -1' 2>/dev/null)
+    "ethernet@${phobos_lan}" '
+      sysctl -n net.ipv4.ip_forward
+      tailscale debug prefs 2>/dev/null | grep -c "192\.168\.2\.0/24"
+      tailscale status --json 2>/dev/null | grep -c "192\.168\.2\.0/24"' 2>/dev/null)
   fwd=$(sed -n 1p <<<"$out")
-  routes=$(sed -n 2p <<<"$out")
+  advertised=$(sed -n 2p <<<"$out")
+  approved=$(sed -n 3p <<<"$out")
   [[ $fwd == 1 ]] && row OK "phobos forwarding" "net.ipv4.ip_forward=1" ||
     row DRIFT "phobos forwarding" "net.ipv4.ip_forward=${fwd:-unknown}"
-  if grep -q '192.168.2.0/24' <<<"$routes"; then
-    row OK "phobos subnet route" "advertising 192.168.2.0/24"
-  else
-    row DRIFT "phobos subnet route" "not advertised (${routes:-no answer})"
-  fi
+  [[ ${advertised:-0} -ge 1 ]] && row OK "phobos route advertised" "192.168.2.0/24 in prefs" ||
+    row DRIFT "phobos route advertised" "not advertised"
+  [[ ${approved:-0} -ge 1 ]] && row OK "phobos route approved" "installed in the netmap" ||
+    row DRIFT "phobos route approved" "advertised but not approved in the admin console"
 fi
 
 # ---- summary ----------------------------------------------------------------
