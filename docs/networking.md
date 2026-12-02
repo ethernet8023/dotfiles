@@ -172,7 +172,7 @@ wins, so the trusted-network rule has to come before the two_factor rule:
 ```nix
 definitions.network = {
   home = [ "192.168.2.0/24" ];
-  tailnet = [ "100.64.0.0/10" ];
+  tunnel = [ "10.13.13.0/24" ];
 };
 access_control = {
   default_policy = "deny";
@@ -181,12 +181,18 @@ access_control = {
     # grafana has no login form and reads Remote-User from the forward-auth
     # response. a bypass rule answers 200 without that header, so grafana
     # stays one_factor from trusted networks: no TOTP, but a real session.
-    { domain = "grafana.${domain}"; networks = [ "home" "tailnet" ]; policy = "one_factor"; }
-    { domain = protectedDomains; networks = [ "home" "tailnet" ]; policy = "bypass"; }
+    { domain = "grafana.${domain}"; networks = [ "home" "tunnel" ]; policy = "one_factor"; }
+    { domain = protectedDomains; networks = [ "home" "tunnel" ]; policy = "bypass"; }
     { domain = protectedDomains; policy = "two_factor"; }
   ];
 };
 ```
+
+This is live in `nixos/bellona/ingress.nix` as of the wireguard commit. The same
+file's ssh rules needed the tunnel CIDR too: traffic that stays on the box is not
+NATed, so ssh from a tunnel client arrives with a `10.13.13.x` source and the
+`nixos-fw-refuse` rule was dropping it (symptom: port 22 timed out over the
+tunnel while 443 and 445 worked).
 
 Security note, stated plainly: `bypass` from the house means the WiFi password
 is the gate; `bypass` from the tailnet means the tailnet ACL is the gate. That is

@@ -102,7 +102,11 @@ in
       iptables -w -I nixos-fw 1 -p tcp --dport 22 -s 192.168.2.0/24 -j nixos-fw-accept
       iptables -w -I nixos-fw 2 -p tcp --dport 22 -s 100.64.0.0/10 -j nixos-fw-accept
       iptables -w -I nixos-fw 3 -p tcp --dport 22 -s 127.0.0.0/8 -j nixos-fw-accept
-      iptables -w -I nixos-fw 4 -p tcp --dport 22 -j nixos-fw-refuse
+      # the wireguard tunnel. traffic that stays on this box is not NATed, so it
+      # arrives with a 10.13.13.x source and would otherwise hit the refuse
+      # below -- which is what made ssh over the tunnel time out.
+      iptables -w -I nixos-fw 4 -p tcp --dport 22 -s 10.13.13.0/24 -j nixos-fw-accept
+      iptables -w -I nixos-fw 5 -p tcp --dport 22 -j nixos-fw-refuse
       ip6tables -w -I nixos-fw 1 -p tcp --dport 22 -s fd7a:115c:a1e0::/48 -j nixos-fw-accept
       ip6tables -w -I nixos-fw 2 -p tcp --dport 22 -s fe80::/10 -j nixos-fw-accept
       ip6tables -w -I nixos-fw 3 -p tcp --dport 22 -s ::1/128 -j nixos-fw-accept
@@ -173,6 +177,14 @@ in
         };
         totp.issuer = domain;
         authentication_backend.file.path = "/etc/authelia/users.yml";
+        # named networks so the access rules can be scoped by where the request
+        # came from. authelia matches these against the first X-Forwarded-For
+        # hop, which caddy sets to the real peer and does not accept from
+        # clients, so they cannot be spoofed.
+        definitions.network = {
+          home = [ "192.168.2.0/24" ];
+          tunnel = [ "10.13.13.0/24" ];
+        };
         access_control = {
           default_policy = "deny";
           rules = [
@@ -183,14 +195,35 @@ in
               policy = "bypass";
             }
           ]
-          ++ lib.optional (protectedDomains != [ ]) {
-            # everything else is two_factor, with no per-path carve-outs. one
-            # session covers every vhost, so this is a single login for the
-            # whole homelab -- the "auto login" is that authelia already has a
-            # cookie for the parent domain and forward_auth just passes it.
-            domain = protectedDomains;
-            policy = "two_factor";
-          }
+          ++ lib.optionals (protectedDomains != [ ]) [
+            {
+              # grafana has no login form and reads Remote-User from the
+              # forward-auth response. a bypass rule answers 200 without that
+              # header, so grafana stays one_factor from the house and the
+              # tunnel: no TOTP, but a real session behind the header.
+              domain = "grafana.${domain}";
+              networks = [
+                "home"
+                "tunnel"
+              ];
+              policy = "one_factor";
+            }
+            {
+              # everything else from a known machine is auto-authed: no prompt
+              # at all. the gate is the wifi password or a wireguard key.
+              domain = protectedDomains;
+              networks = [
+                "home"
+                "tunnel"
+              ];
+              policy = "bypass";
+            }
+            {
+              # the public plane keeps two_factor, with no per-path carve-outs.
+              domain = protectedDomains;
+              policy = "two_factor";
+            }
+          ]
           ++ lib.optional (bypassDomains != [ ]) {
             # apps that carry their own auth (immich's OIDC and share links)
             # skip forward-auth entirely and gate themselves.
