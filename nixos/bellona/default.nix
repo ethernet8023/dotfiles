@@ -10,6 +10,7 @@
     ./debrid.nix
     ./hermes-webapp.nix
     ./wireguard.nix
+    ./dns.nix
   ];
 
   options.me.bellona = {

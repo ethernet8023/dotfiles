@@ -112,12 +112,22 @@ while read -r share; do
 done < <(jq -r '.shares | to_entries[] | select(.value.host == "bellona" and (.value.clientMount != false)) | .key' <<<"$plan")
 
 # ---- auth plane -------------------------------------------------------------
-code=$(curl -s -o /dev/null -m 8 -w '%{http_code}' "https://media.${domain}" 2>/dev/null)
+# probe the LAN address: that is the trusted path (direct at home, tunneled
+# away). the public name resolves to the WAN and comes back through the router,
+# so its source is the router's, not the client's -- that is the two_factor
+# plane and it always answers 302 from here.
+code=$(curl -s -o /dev/null -m 8 -w '%{http_code}' --resolve "${domain}:443:${bellona_lan}" "https://${domain}" 2>/dev/null)
+via="trusted path"
+if [[ $code == 000 ]]; then
+  code=$(curl -s -o /dev/null -m 8 -w '%{http_code}' "https://${domain}" 2>/dev/null)
+  via="public path"
+fi
 case $code in
-200) row OK "authelia on media.$domain" "200 -- bypassed from here" ;;
-302) row DRIFT "authelia on media.$domain" "302 -- gated from here; the trusted-network rule is not live" ;;
-000) row FAIL "authelia on media.$domain" "no answer" ;;
-*) row DRIFT "authelia on media.$domain" "unexpected HTTP $code" ;;
+200) row OK "authelia on $domain" "200 -- bypassed from here ($via)" ;;
+503) row OK "authelia on $domain" "503 -- bypassed, upstream down ($via)" ;;
+302) row DRIFT "authelia on $domain" "302 -- gated from here ($via)" ;;
+000) row FAIL "authelia on $domain" "no answer" ;;
+*) row DRIFT "authelia on $domain" "unexpected HTTP $code ($via)" ;;
 esac
 
 # ---- subnet router ----------------------------------------------------------
@@ -143,11 +153,16 @@ fi
 
 # ---- wireguard ---------------------------------------------------------------
 if ip link show wg0 >/dev/null 2>&1; then
+  # `wg show` needs CAP_NET_ADMIN, so fall back to the interface counters.
+  rx=$(cat /sys/class/net/wg0/statistics/rx_bytes 2>/dev/null || echo 0)
+  tx=$(cat /sys/class/net/wg0/statistics/tx_bytes 2>/dev/null || echo 0)
   hs=$(wg show wg0 latest-handshakes 2>/dev/null | awk 'NR == 1 {print $2}')
   if [[ ${hs:-0} -gt 0 ]]; then
     row OK "wireguard wg0" "handshake present"
+  elif [[ ${rx:-0} -gt 0 && ${tx:-0} -gt 0 ]]; then
+    row OK "wireguard wg0" "carrying traffic (${rx} rx / ${tx} tx bytes)"
   else
-    row DRIFT "wireguard wg0" "no handshake yet (server down, or UDP 51820 not forwarded)"
+    row DRIFT "wireguard wg0" "interface up but no traffic yet"
   fi
 else
   row SKIP "wireguard wg0" "no tunnel configured on this host"
