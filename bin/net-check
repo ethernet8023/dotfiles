@@ -141,6 +141,18 @@ if [[ ${1:-} == --remote ]]; then
     row DRIFT "phobos route approved" "advertised but not approved in the admin console"
 fi
 
+# ---- wireguard ---------------------------------------------------------------
+if ip link show wg0 >/dev/null 2>&1; then
+  hs=$(wg show wg0 latest-handshakes 2>/dev/null | awk 'NR == 1 {print $2}')
+  if [[ ${hs:-0} -gt 0 ]]; then
+    row OK "wireguard wg0" "handshake present"
+  else
+    row DRIFT "wireguard wg0" "no handshake yet (server down, or UDP 51820 not forwarded)"
+  fi
+else
+  row SKIP "wireguard wg0" "no tunnel configured on this host"
+fi
+
 # ---- summary ----------------------------------------------------------------
 echo
 printf '%d drift, %d fail\n' "$drift" "$fail"

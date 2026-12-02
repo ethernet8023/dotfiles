@@ -73,6 +73,10 @@ No split-horizon DNS, no second hostname, no per-location config. The same
 `https://media.packet.dog` works at home, at a cafe, and from a phone on cellular
 (the last one via the public plane).
 
+The tailnet row is the tailscale version of the design. Section 8 replaces it
+with a WireGuard tunnel served by bellona, which drops the phobos hop entirely;
+the rest of the shape (one name, one address, auth by network) is unchanged.
+
 ## 1. Inventory (`fleet/inventory.nix`)
 
 New file: hosts, addresses, MACs, tailnet names, the share list, the LAN and
@@ -254,6 +258,59 @@ the LAN. It exits non-zero on drift, so it can gate a deploy.
 design lands: every line OK, `path to bellona` says "via tailscale0 (tailnet
 subnet route)" when the machine is away from the house.
 
+## 8. WireGuard gateway (built on this branch)
+
+The tunnel that replaces tailscale as the way ethie's devices reach the house.
+bellona serves it; bellona's own tailscale client stays exactly as dahlia has it.
+
+| file | what it is |
+|---|---|
+| `fleet/wireguard.nix` | the tunnel as data: subnet, endpoint, server public key, per-peer addresses and public keys |
+| `secrets/wg-*.age` | the private halves, one per device, encrypted to that device's age identity |
+| `nixos/bellona/wireguard.nix` | `wg0` server, `51820/udp`, MASQUERADE onto `enp191s0`, `ip_forward` |
+| `nixos/wireguard-client.nix` | imported by `base-modules`; inert unless the host is named in `fleet/wireguard.nix` |
+| `just wg-config <peer>` | renders a client config (paste into the WireGuard app) |
+
+Design points worth keeping:
+
+- **no default route.** the tunnel carries only `192.168.2.0/24`, so a dead
+  tunnel cannot take the internet or DNS down.
+- **NAT onto the LAN**, because the LAN hosts' gateway is the router and it
+  knows nothing about `10.13.13.0/24`. A tunnel client looks like
+  `192.168.2.59` to every service, which is also why authelia's house rule
+  matches without adding the tunnel CIDR.
+- **the endpoint is `wg.packet.dog:51820`**, which the existing ddns timer keeps
+  pointed at the current WAN address. If split DNS for `packet.dog` ever lands,
+  dnsmasq must forward this one name upstream or the endpoint resolves to the
+  LAN address and the tunnel only comes up at home.
+- **the LAN route wins over the wifi route at home** (metric 0 vs DHCP's 600),
+  so while the tunnel is up the LAN plane depends on bellona being alive. It
+  rides the LAN, so the detour is one hop and no bandwidth. If that ever bites,
+  stop `wireguard-wg0.service` and the physical route takes over again.
+
+Order of operations, and it matters:
+
+1. on the router, forward **UDP 51820** to `192.168.2.59`. Nothing else new is
+   exposed; wireguard drops any packet that is not a valid handshake, so the
+   port does not look open to a scan.
+2. switch **bellona first**: `nh os switch /home/shared/flake` (or the block in
+   the skill). it needs `nix flake update ethie-dotfiles` first, because her
+   machine flake pins this repo.
+3. then switch luna/hermes. if a client comes up before the server, its
+   `192.168.2.0/24` route points at a tunnel that never handshakes and the LAN
+   goes dark until `sudo systemctl stop wireguard-wg0`.
+4. iris: `just wg-config iris` into the WireGuard app (App Store / official
+   DMG -- no Homebrew on that box).
+5. android: `just wg-config android`, scan or paste.
+6. verify from a hotspot: `wg show` shows a handshake, `ip route get
+   192.168.2.59` says `dev wg0`, and `ssh ethernet@192.168.2.59` works.
+
+Only after that is stable: drop `services.tailscale` from luna/hermes, point
+`home-manager/ssh.nix` at LAN addresses instead of `*.ts.net`, unshare bellona
+from ethie's tailnet, and turn the phobos route off (or never approve it). The
+phobos hop exists only because a shared node cannot carry a subnet into
+ethie's tailnet; with the tunnel it is dead weight.
+
 ## Per-machine checklist
 
 **bellona** (dahlia's flake; ethie's module set)
@@ -263,6 +320,9 @@ subnet route)" when the machine is away from the house.
 4. caddy keeps `listenAddresses = [ lanAddress ]`; no `:443` on `tailscale0`.
 5. verify: `curl -sI https://media.packet.dog` from luna (302 -> 200 after the
    rule), and `dig @192.168.2.59 media.packet.dog` from a tailnet peer.
+6. wireguard: `nixos/bellona/wireguard.nix` is already imported by
+   `bellona/default.nix`; the router needs UDP 51820 forwarded to the box, and
+   `wg show` should list a peer per device once they handshake.
 
 **phobos** (DGX OS, not nix)
 1. `net.ipv4.ip_forward=1` persisted in `/etc/sysctl.d`.
@@ -274,6 +334,10 @@ subnet route)" when the machine is away from the house.
 1. No config change: split DNS arrives with the tailnet DNS settings.
 2. verify: `getent hosts media.packet.dog` -> 192.168.2.59; `just net-check`.
 3. Mounts keep working at home and away once the phobos route is approved.
+4. wireguard: `wg0` is generated from `fleet/wireguard.nix` (iris: the app).
+   off-LAN, `wg show` should show a handshake and `ip route get 192.168.2.59`
+   should say `dev wg0`. at home the tunnel still owns that route, which is the
+   caveat in section 8.
 
 **window** (LAN only, not nix)
 1. Router reservation if it needs one; otherwise leave DHCP.

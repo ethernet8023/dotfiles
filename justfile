@@ -203,3 +203,19 @@ net-check:
 # same, plus the phobos subnet-router probe over ssh
 net-check-remote:
   ./bin/net-check --remote
+
+# render a wireguard client config for one peer (luna/hermes/iris/android):
+# `just wg-config android` -> paste into the WireGuard app
+wg-config peer:
+  #!/usr/bin/env bash
+  set -euo pipefail
+  cd "$(git rev-parse --show-toplevel)"
+  peer={{peer}}
+  plan=$(nix-instantiate --eval --strict --json fleet/wireguard.nix)
+  key=$(nix run nixpkgs#age -- -d -i "$HOME/.ssh/id_ed25519" "secrets/wg-$peer.age")
+  addr=$(jq -r --arg p "$peer" '.peers[$p].address' <<<"$plan")
+  spub=$(jq -r '.server.publicKey' <<<"$plan")
+  ep=$(jq -r '.endpoint' <<<"$plan")
+  net=$(jq -r '.lanCidr' <<<"$plan")
+  printf '[Interface]\nPrivateKey = %s\nAddress = %s\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = %s\nPersistentKeepalive = 25\n' \
+    "$key" "$addr" "$spub" "$ep" "$net"

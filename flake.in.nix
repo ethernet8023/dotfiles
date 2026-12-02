@@ -115,6 +115,8 @@
         home-manager.nixosModules.home-manager
         { home-manager.extraSpecialArgs = { inherit inputs; }; }
         ./nixos/all-systems-configuration.nix
+        # inert on hosts not named in fleet/wireguard.nix
+        ./nixos/wireguard-client.nix
       ];
       tty-modules = base-modules ++ [
         {

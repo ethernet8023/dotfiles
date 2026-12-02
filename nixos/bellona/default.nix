@@ -9,6 +9,7 @@
     ./forge.nix
     ./debrid.nix
     ./hermes-webapp.nix
+    ./wireguard.nix
   ];
 
   options.me.bellona = {

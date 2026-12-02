@@ -108,4 +108,23 @@ in
   "restic-password.age" = {
     publicKeys = keys.home-devices ++ [ keys.bellona-user ];
   };
+
+  # house wireguard (fleet/wireguard.nix, nixos/bellona/wireguard.nix). the
+  # public halves live in the repo; these are the private halves. the server key
+  # also goes to home-devices so luna can decrypt it to verify the peer config.
+  "wg-server.age" = {
+    publicKeys = keys.home-devices ++ [ keys.bellona-user ];
+  };
+  "wg-luna.age" = {
+    publicKeys = keys.home-devices;
+  };
+  "wg-hermes.age" = {
+    publicKeys = keys.home-devices;
+  };
+  "wg-iris.age" = {
+    publicKeys = keys.home-devices;
+  };
+  "wg-android.age" = {
+    publicKeys = keys.home-devices;
+  };
 }
